@@ -122,7 +122,8 @@ app.whenReady().then(async () => {
 
   console.log('\n6. Taskbar progress follows what is running...');
   fromMain('ytdlp-output', { type: 'exit', code: null });
-  await sleep(500);
+  // Wait for Run to come back: on a slow runner that exit can otherwise land on the run started below.
+  for (let i = 0; i < 100 && await run(`document.getElementById('yd-run').classList.contains('hidden')`); i++) await sleep(100);
   // Poll instead of a fixed sleep: CI runners can deliver the coalesced update late.
   const until = async (ok) => { const t = Date.now(); while (!ok() && Date.now() - t < 6000) await sleep(100); console.log(`    (${Date.now() - t} ms)`); };
   taskbar.length = 0;
