@@ -11,6 +11,7 @@
  *   livestream   Archive YouTube live streams (HLS chunk slicing engine)
  *   m3u8         Download and optionally re-encode M3U8 HLS streams
  *   gallery-dl   Download image sets and galleries
+ *   duplicates   Find duplicate photos and videos in a folder
  *   splitter     Losslessly split video into N parts
  *   concat       Concatenate multiple videos into a single file
  *   merge        Rejoin split video parts, removing repeated overlap
@@ -46,7 +47,7 @@ const settingsStore = resolveModule('lib/settings-store.js');
 const BOOLEAN_FLAGS = new Set([
   'help', 'h', 'force-encode', 'mkv', 'check',
   'auto-repair', 'retry-ssl', 'native-hls', 'all-clips',
-  'sub-only', 'keep-temp', 'reset', 'clear', 'enable-all', 'disable-all', 'ignore-low-space', 'no-derive', 'no-resumable'
+  'sub-only', 'recursive', 'keep-first', 'keep-temp', 'reset', 'clear', 'enable-all', 'disable-all', 'ignore-low-space', 'no-derive', 'no-resumable'
 ]);
 
 // ── Argument parsing ─────────────────────────────────────────────────
@@ -142,6 +143,7 @@ Modern high-performance media downloading, clipping, processing, and archiving s
   \x1b[36mm3u8\x1b[0m         Download and optionally re-encode M3U8 HLS streams
   \x1b[36mgallery-dl\x1b[0m   Download image sets and galleries from hundreds of sites
   \x1b[36msplitter\x1b[0m     Losslessly split video into N parts with schedule generation
+  \x1b[36mduplicates\x1b[0m   Find duplicate photos and videos in a folder
   \x1b[36mconcat\x1b[0m       Concatenate multiple video files (stream copy or GPU encode)
   \x1b[36mmerge\x1b[0m        Rejoin split video parts seamlessly (detects and removes repeated overlap)
   \x1b[36mencoder\x1b[0m      GPU-accelerated video re-encoding and transcoding
@@ -460,6 +462,33 @@ switch (toolName) {
       outputDir: destination,
       ignoreLowSpace: !!flags['ignore-low-space'],
       ffmpegVersion: flags['ffmpeg-version'] || 'auto'
+    }, broadcastTerminal);
+    break;
+  }
+
+  case 'duplicates':
+  case 'dedupe': {
+    if (isHelp || !positional[0]) {
+      console.log(`
+\x1b[1mTool: duplicates\x1b[0m — Find photos and videos that are the same, whatever they are named
+
+\x1b[1mUsage:\x1b[0m
+  nyx-dlp-cli duplicates <folder> [options]
+
+\x1b[1mOptions:\x1b[0m
+  --action <list|move|delete>  list only (default), move extras to a Duplicates folder, or delete them
+  --recursive                  Include subfolders
+  --keep-first                 Keep the oldest copy, even if another is higher quality
+`);
+      process.exit(isHelp ? 0 : 1);
+    }
+    const action = flags.action || 'list';
+    if (!['list', 'move', 'delete'].includes(action)) die('--action must be list, move or delete');
+    runners.runDuplicates({
+      folder: path.resolve(positional[0]),
+      action,
+      subfolders: !!flags.recursive,
+      keepFirst: !!flags['keep-first']
     }, broadcastTerminal);
     break;
   }
@@ -819,7 +848,7 @@ stream copy are joined with the video untouched (frame-exact); audio is joined s
 \x1b[1mOptions:\x1b[0m
   -p, --port <number>       Port number to bind (default: 3000)
   -u, --user <username>     Authentication username (default: "admin")
-  --pass, --password <pwd>  Authentication password (default: "secret")
+  --pass, --password <pwd>  Authentication password (default: a random one, saved)
   --pin <digits>            Optional 4-6 digit quick PIN code
 
 \x1b[1mExamples:\x1b[0m
@@ -831,19 +860,25 @@ stream copy are joined with the video untouched (frame-exact); audio is joined s
     }
 
     const savedUser = settingsStore.getSettingValue('remote-access-user', 'admin');
-    const savedPass = settingsStore.getSettingValue('remote-access-pass', 'secret');
+    const savedPass = settingsStore.getSettingValue('remote-access-pass', '');
     const savedPin  = settingsStore.getSettingValue('remote-access-pin', null);
     const savedPort = parseInt(settingsStore.getSettingValue('remote-access-port', 3000)) || 3000;
 
     const port = parseInt(flags.p || flags.port) || savedPort;
     const user = flags.u || flags.user || savedUser || 'admin';
-    const pass = flags.pass || flags.password || savedPass || 'secret';
+    // "secret" was the old default, so it never counts as a password.
+    let pass = [flags.pass, flags.password, savedPass].find(p => p && p !== 'secret' && p !== true);
+    if (!pass) {
+      pass = require('crypto').randomBytes(9).toString('base64url');
+      settingsStore.updateSetting('remote-access-pass', { id: 'remote-access-pass', type: 'text', value: pass });
+    }
     const pin  = flags.pin ? String(flags.pin) : (savedPin ? String(savedPin) : null);
 
     const serverModule = resolveModule('server.js');
     console.log(`\x1b[1mStarting nyx-dlp Remote Web Access Server...\x1b[0m\n`);
 
-    serverModule.startServer({ port, user, pass, pin }, __dirname);
+    try { resolveModule('lib/history-recover.js').markInterruptedHistory(path.join(resolveModule('lib/settings-store.js').getConfigDir(), 'history.json')); } catch (_) { }   // runs a crash / restart left "running"
+    serverModule.startServer({ port, user, pass, pin, onError: () => process.exit(1) }, __dirname);
 
     // Get local network IPs
     const nets = os.networkInterfaces();

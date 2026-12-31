@@ -6,6 +6,8 @@ const SETTINGS_MAP = {
   'show-tool-m3u8': { navTab: 'm3u8' },
   'show-tool-gallery': { navTab: 'gallery' },
   'show-tool-splitter': { navTab: 'splitter' },
+  'show-tool-duplicates': { navTab: 'duplicates' },
+  'duplicates-keep-first': {},
   'show-tool-concatenator': { navTab: 'concatenator' },
   'show-tool-merger': { navTab: 'merger' },
   'show-tool-encoder': { navTab: 'encoder' },
@@ -64,6 +66,8 @@ const SETTINGS_DEFAULTS = {
   'show-tool-m3u8': true,
   'show-tool-gallery': true,
   'show-tool-splitter': true,
+  'show-tool-duplicates': true,
+  'duplicates-keep-first': false,
   'show-tool-concatenator': true,
   'show-tool-merger': true,
   'show-tool-encoder': true,
@@ -225,7 +229,7 @@ function applySetting(key, value) {
 
       const port = parseInt(portInput?.value) || 3000;
       const user = userInput?.value || 'admin';
-      const pass = passInput?.value || 'secret';
+      const pass = remotePassword();
       const pin = pinInput?.value || '';
 
       if (window.api && window.api.startRemoteServer) {
@@ -262,12 +266,25 @@ const remoteSaveBtn = document.getElementById('remote-access-save-btn');
 const remoteResetBtn = document.getElementById('remote-access-reset-btn');
 const remoteStatusMsg = document.getElementById('remote-access-status-msg');
 
+// "secret" was the old default and anyone could guess it, so the desktop app makes a random one.
+// A browser session never generates one: it would overwrite the password on the host.
+function remotePassword() {
+  let pass = remotePassInput?.value?.trim() || '';
+  if (pass && pass !== 'secret') return pass;
+  if (!window.api?.setMinimizeToTray) return '';
+  pass = Array.from(crypto.getRandomValues(new Uint8Array(12)), b => 'abcdefghjkmnpqrstuvwxyz23456789'[b % 31]).join('');
+  if (remotePassInput) remotePassInput.value = pass;
+  localStorage.setItem('remote-access-pass', pass);
+  window.api.syncUiState?.({ id: 'remote-access-pass', type: 'text', value: pass });
+  return pass;
+}
+
 function restartRemoteServer() {
   if (getSetting('remote-access')) {
     if (window.api && window.api.stopRemoteServer) window.api.stopRemoteServer();
     const port = parseInt(remotePortInput?.value) || 3000;
     const user = remoteUserInput?.value || 'admin';
-    const pass = remotePassInput?.value || 'secret';
+    const pass = remotePassword();
     const pin = remotePinInput?.value || '';
     setTimeout(() => {
       if (window.api && window.api.startRemoteServer) window.api.startRemoteServer({ port, user, pass, pin });
@@ -291,10 +308,14 @@ if (remoteSaveBtn) {
   remoteSaveBtn.addEventListener('click', async () => {
     const port = parseInt(remotePortInput?.value) || (window.location && window.location.port ? parseInt(window.location.port) : 3000);
     const user = remoteUserInput?.value?.trim() || 'admin';
-    const pass = remotePassInput?.value?.trim() || 'secret';
+    const pass = remotePassword();
     const pin = remotePinInput?.value?.trim() || '';
+    if (!pass) {
+      if (remoteStatusMsg) remoteStatusMsg.textContent = 'Enter a password other than "secret".';
+      return;
+    }
 
-    const prevPass = localStorage.getItem('remote-access-pass') || 'secret';
+    const prevPass = localStorage.getItem('remote-access-pass') || '';
     const prevPin = localStorage.getItem('remote-access-pin') || '';
 
     if ((pass !== prevPass || pin !== prevPin) && !(await nyxConfirm({ title: 'Save credentials?', message: 'Save updated Remote Web Access credentials?\nYou will use these credentials on your next login.', confirmText: 'Save' }))) {
@@ -326,25 +347,26 @@ if (remoteSaveBtn) {
 
 if (remoteResetBtn) {
   remoteResetBtn.addEventListener('click', async () => {
-    if (!(await nyxConfirm({ title: 'Reset credentials?', message: 'Reset Remote Web Access credentials to default (admin / secret)?', confirmText: 'Reset', danger: true }))) {
+    if (!(await nyxConfirm({ title: 'Reset credentials?', message: 'Reset the user name to admin, clear the PIN and make a new password?', confirmText: 'Reset', danger: true }))) {
       return;
     }
     if (remoteUserInput) remoteUserInput.value = 'admin';
-    if (remotePassInput) remotePassInput.value = 'secret';
+    if (remotePassInput) remotePassInput.value = '';
     if (remotePinInput) remotePinInput.value = '';
 
     localStorage.setItem('remote-access-user', 'admin');
-    localStorage.setItem('remote-access-pass', 'secret');
+    localStorage.setItem('remote-access-pass', '');
+    const newPass = remotePassword();
     localStorage.setItem('remote-access-pin', '');
 
     if (window.api && window.api.syncUiState) {
       window.api.syncUiState({ id: 'remote-access-user', type: 'text', value: 'admin' });
-      window.api.syncUiState({ id: 'remote-access-pass', type: 'text', value: 'secret' });
+      window.api.syncUiState({ id: 'remote-access-pass', type: 'text', value: newPass });
       window.api.syncUiState({ id: 'remote-access-pin', type: 'text', value: '' });
     }
 
     if (remoteStatusMsg) {
-      remoteStatusMsg.innerHTML = `<span style="color:#f59e0b; font-weight:500;">Reset to defaults (admin / secret)</span>`;
+      remoteStatusMsg.innerHTML = `<span style="color:#f59e0b; font-weight:500;">Reset. Press the eye button to see the new password.</span>`;
       setTimeout(() => {
         if (remoteStatusMsg) remoteStatusMsg.innerHTML = `<span style="color:var(--text-muted);">Credentials saved</span>`;
       }, 3000);
@@ -371,7 +393,7 @@ document.addEventListener('DOMContentLoaded', () => {
     remoteUserInput.value = localStorage.getItem('remote-access-user') || 'admin';
   }
   if (remotePassInput) {
-    remotePassInput.value = localStorage.getItem('remote-access-pass') || 'secret';
+    remotePassInput.value = localStorage.getItem('remote-access-pass') || '';
   }
   if (remotePinInput) {
     remotePinInput.value = localStorage.getItem('remote-access-pin') || '';
@@ -380,7 +402,7 @@ document.addEventListener('DOMContentLoaded', () => {
   if (getSetting('remote-access')) {
     const port = parseInt(remotePortInput?.value) || 3000;
     const user = remoteUserInput?.value || 'admin';
-    const pass = remotePassInput?.value || 'secret';
+    const pass = remotePassword();
     const pin = remotePinInput?.value || '';
     if (window.api && window.api.startRemoteServer) window.api.startRemoteServer({ port, user, pass, pin });
   }
@@ -579,6 +601,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   // ── Discord Bot Controller ──────────────────────────────────
+  let hasSavedToken = false;
   const discordTokenInput = document.getElementById('discord-bot-token');
   const discordClientIdInput = document.getElementById('discord-bot-client-id');
   const discordDownloadDir = document.getElementById('discord-download-dir');
@@ -709,6 +732,10 @@ document.addEventListener('DOMContentLoaded', () => {
   if (window.api && window.api.getDiscordBotStatus) {
     window.api.getDiscordBotStatus().then(statusObj => {
       if (discordTokenInput && statusObj.savedToken) discordTokenInput.value = statusObj.savedToken;
+      if (discordTokenInput && statusObj.hasSavedToken) {
+        hasSavedToken = true;
+        discordTokenInput.placeholder = 'Saved on the host. Paste a new one to replace it.';
+      }
       if (discordClientIdInput && statusObj.savedClientId) discordClientIdInput.value = statusObj.savedClientId;
       let savedDir = statusObj.savedDownloadDir || statusObj.downloadDir;
       if (savedDir === 'undefined' || savedDir === 'null') savedDir = '';
@@ -883,7 +910,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const token = discordTokenInput?.value || '';
         const clientId = discordClientIdInput?.value || '';
         const downloadDir = discordDownloadDir?.value || '';
-        if (!token) {
+        if (!token && !hasSavedToken) {
           if (discordLogStatus) discordLogStatus.innerHTML = `<span style="color:#ef4444;">Please paste a Bot Token</span>`;
           return;
         }
@@ -939,10 +966,11 @@ document.addEventListener('DOMContentLoaded', () => {
     const port = svcPortInput?.value?.trim() || '3050';
     const mode = svcModeSelect?.value || 'server';
     const authUser = document.getElementById('remote-access-user')?.value?.trim() || 'admin';
-    const authPass = document.getElementById('remote-access-pass')?.value?.trim() || 'secret';
+    const authPass = document.getElementById('remote-access-pass')?.value?.trim() || '';
     const authPin = document.getElementById('remote-access-pin')?.value?.trim() || '';
 
-    let credArgs = `--user ${authUser} --pass ${authPass}`;
+    let credArgs = `--user ${authUser}`;
+    if (authPass && authPass !== 'secret') credArgs += ` --pass ${authPass}`;
     if (authPin) {
       credArgs += ` --pin ${authPin}`;
     }

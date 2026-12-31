@@ -249,7 +249,7 @@
         if (data.success) {
           window.location.href = '/';
         } else {
-          showError('Invalid credentials');
+          showError(data.error || 'Invalid credentials');
         }
       } catch (err) {
         showError('Network error');

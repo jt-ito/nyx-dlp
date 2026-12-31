@@ -62,8 +62,10 @@
       
       el.innerHTML = `
         ${badgeHtml}
-        <span style="font-family: var(--font-mono); font-size: 12px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${item.url}">${item.url}</span>
+        <span style="font-family: var(--font-mono); font-size: 12px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"></span>
       `;
+      // the link is someone else's text: never parse it as HTML
+      el.lastElementChild.textContent = el.lastElementChild.title = item.url;
       statusList.appendChild(el);
     });
   }

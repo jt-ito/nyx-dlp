@@ -35,6 +35,8 @@ const stub = (rel, exports) => {
 stub('../lib/ensure-ytdlp', { getYtdlpPath: () => 'yt-dlp', ensureYtdlp: async () => {} });
 stub('../lib/ensure-treespend', { ensureTreespend: () => {} });
 stub('../lib/auto-update-tools', { updateYtdlpNow: async () => '2026.11.04.232659', autoUpdateTools: async () => {}, startAutoUpdateTools: () => {}, isNewerVersion: () => false });
+// A PO-token server that is still starting up: only YouTube runs may wait for it.
+stub('../lib/ensure-bgutil-server', { pingUrl: async () => false, getStatus: () => ({ state: 'starting' }) });
 // Count Twitch restricted-VOD handoffs without touching the network.
 const realTwitchMeta = require('../lib/twitch-meta');
 let restrictedVodHandoffs = 0;
@@ -127,7 +129,7 @@ async function runCase(name, extra) {
     fs.rmSync(dir, { recursive: true, force: true });
     console.log('\nYouTube 403 (single download)');
     assert('yt-dlp is updated and the download retried once', spawned.length === 2, `spawns=${spawned.length}`);
-    assert('the retry run ends with a single exit', evs.filter(e => e.type === 'exit').length >= 1);
+    assert('the retry run ends with a single exit', evs.filter(e => e.type === 'exit').length === 1);
 
     // A chosen player client that gets refused is dropped for the retry (the default client works).
     nextBehavior = { stderr: blocked, code: 1 };
@@ -147,6 +149,18 @@ async function runCase(name, extra) {
     assert('the log explains the switch', evs2.some(e => e.type === 'stdout' && /player client was refused/.test(e.text)));
   }
 
+  // One download, one "finished": a second one ran the after-download steps twice.
+  for (const [label, behavior] of [['succeeds', null], ['fails', { code: 1 }]]) {
+    nextBehavior = behavior;
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nyx-oneexit-'));
+    const evs = [];
+    await runYtdlp({ url: 'https://example.com/v', outputDir: dir, format: 'best', container: 'mp4' }, (m) => evs.push(m));
+    await new Promise((r) => setTimeout(r, 500));
+    fs.rmSync(dir, { recursive: true, force: true });
+    console.log(`\nSingle download that ${label}`);
+    assert('announces exactly one exit', evs.filter(e => e.type === 'exit').length === 1, JSON.stringify(evs.filter(e => e.type === 'exit')));
+  }
+
   // Same thing through the single-download runner (the one the yt-dlp tool uses).
   {
     nextBehavior = { stderr: noToken, code: 1 };
@@ -162,6 +176,23 @@ async function runCase(name, extra) {
     console.log('\nTwitch VOD with no playback token (single download)');
     assert('it is handed to the restricted-VOD handling', restrictedVodHandoffs === 1, `calls=${restrictedVodHandoffs}`);
     assert('and the log explains it (too new, or restricted)', singleEvents.some(e => e.type === 'stdout' && /did not give out a playback token.*too new.*restricted/.test(e.text)));
+  }
+
+  // A Twitch download must not wait for the PO-token server (it is only for YouTube).
+  {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nyx-nobgutil-'));
+    spawned.length = 0;
+    const evs = [];
+    const t0 = Date.now();
+    await new Promise((resolve) => {
+      const done = setTimeout(resolve, 5000);
+      runYtdlp({ url: 'https://www.twitch.tv/videos/123456789', outputDir: dir, format: 'bestvideo+bestaudio/best', container: 'mp4', bgutilUrl: 'http://127.0.0.1:4416' },
+        (m) => { evs.push(m); if (m.type === 'exit') { clearTimeout(done); resolve(); } }).catch(() => resolve());
+    });
+    fs.rmSync(dir, { recursive: true, force: true });
+    console.log('\nTwitch download with a PO-token server that is still starting');
+    assert('it starts straight away', spawned.length === 1 && Date.now() - t0 < 3000, `spawns=${spawned.length}, ${Date.now() - t0}ms`);
+    assert('and never mentions bgutil', !evs.some(e => e.type === 'stdout' && /\[bgutil\]/.test(e.text)));
   }
 
   // Saved-paused downloads: resuming must keep yt-dlp's partial files; a normal run starts clean.

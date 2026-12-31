@@ -1214,6 +1214,9 @@
   const afNameNote = document.getElementById('ia-autofill-name-note');
   const afFieldsEl = document.getElementById('ia-autofill-fields');
 
+  const afSearch = document.getElementById('ia-autofill-search');
+  afSearch?.addEventListener('input', () => renderAutofillList());
+
   function loadAutofill() {
     try {
       const v = JSON.parse(localStorage.getItem(AF_KEY) || '[]');
@@ -1349,11 +1352,13 @@
 
   function renderAutofillList() {
     afList.textContent = '';
-    const presets = loadAutofill();
+    const all = loadAutofill();
+    const q = (afSearch?.value || '').trim().toLowerCase();
+    const presets = all.filter(p => !q || [p.name, ...AF_FIELDS.filter(f => f.key in p.fields).map(f => afValueText(f.key, p.fields[f.key]))].some(t => t.toLowerCase().includes(q)));
     if (presets.length === 0) {
       const empty = document.createElement('div');
       empty.className = 'ia-af-empty';
-      empty.textContent = 'Nothing saved yet. Fill in the form the way you want it, then choose “Save current form…”.';
+      empty.textContent = all.length ? 'No saved set matches your search.' : 'Nothing saved yet. Fill in the form the way you want it, then choose “Save current form…”.';
       afList.appendChild(empty);
       return;
     }
@@ -1413,6 +1418,7 @@
 
   function openAutofill() {
     if (!afModal) return;
+    if (afSearch) afSearch.value = '';
     renderAutofillList();
     showAutofillView('list');
     afModal.style.display = 'flex';

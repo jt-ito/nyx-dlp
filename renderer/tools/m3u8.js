@@ -30,6 +30,10 @@
   const twitchCard      = document.getElementById('m3-twitch-card');
   const twitchAvatar    = document.getElementById('m3-twitch-avatar');
   const twitchFallback  = document.getElementById('m3-twitch-avatar-fallback');
+  twitchAvatar?.addEventListener('error', () => {
+    twitchAvatar.classList.add('hidden');
+    twitchFallback?.classList.remove('hidden');
+  });
   const twitchName      = document.getElementById('m3-twitch-name');
   const twitchDate      = document.getElementById('m3-twitch-date');
   const twitchGame      = document.getElementById('m3-twitch-game');

@@ -4,6 +4,7 @@ const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
 const runners = require('./lib/runners.js');
+const historyStore = require('./lib/history-store.js');
 
 let ipcMain = null;
 try {
@@ -42,8 +43,11 @@ function startServer(options, appPath) {
     : (typeof options === 'number' ? options : 3000);
   const port = parseInt(rawPort, 10) || 3000;
   const authUser = options.user || 'admin';
-  const authPass = options.pass || 'secret';
+  const authPass = options.pass;
   const authPin = options.pin || null;
+  const fail = (message) => { console.error(`[Remote] ${message}`); if (options.onError) options.onError(message); };
+  if (!authPass || authPass === 'secret') return fail('Remote access needs a password other than "secret".');
+  const loginFails = new Map(); // ip -> { n, until }
 
   function resolveStaticFilePath(relPath) {
     const safePath = path.normalize(relPath).replace(/^(\.\.(\/|\\|$))+/, '');
@@ -66,19 +70,31 @@ function startServer(options, appPath) {
       // API Login
       if (req.method === 'POST' && url.pathname === '/api/login') {
         let body = '';
-        req.on('data', chunk => { body += chunk.toString(); });
+        req.on('data', chunk => {
+          body += chunk.toString();
+          if (body.length > 10000) req.destroy(); // nobody is logged in yet: take no more than a login needs
+        });
         req.on('end', () => {
           try {
+            const ip = req.socket.remoteAddress;
+            const past = loginFails.get(ip);
+            if (past && past.until > Date.now()) {
+              res.writeHead(429, { 'Content-Type': 'application/json' });
+              return res.end(JSON.stringify({ success: false, error: 'Too many wrong tries. Wait 5 minutes.' }));
+            }
             const { username, password, pin } = JSON.parse(body);
             const isValidAccount = username === authUser && password === authPass;
             const isValidPin = authPin && pin === authPin;
             if (isValidAccount || isValidPin) {
+              loginFails.delete(ip);
               res.writeHead(200, {
                 'Content-Type': 'application/json',
                 'Set-Cookie': `auth_token=${SESSION_TOKEN}; HttpOnly; SameSite=Strict; Path=/`
               });
               return res.end(JSON.stringify({ success: true }));
             }
+            const n = (past && !past.until ? past.n : 0) + 1;
+            loginFails.set(ip, { n, until: n >= 5 ? Date.now() + 5 * 60000 : 0 });
             res.writeHead(401, { 'Content-Type': 'application/json' });
             res.end(JSON.stringify({ success: false, error: 'Invalid credentials' }));
           } catch (e) {
@@ -147,9 +163,18 @@ function startServer(options, appPath) {
   // WebSockets setup
   wss = new WebSocket.Server({ noServer: true });
 
+  // Browsers send the page's Origin; refuse pages served from anywhere else.
+  function sameSite({ headers }) {
+    if (!headers.origin) return true; // not a browser
+    try {
+      const from = new URL(headers.origin).host;
+      return from === headers.host || from === headers['x-forwarded-host'];
+    } catch (_) { return false; }
+  }
+
   server.on('upgrade', (request, socket, head) => {
     const token = getCookie(request, 'auth_token');
-    if (token === SESSION_TOKEN) {
+    if (token === SESSION_TOKEN && sameSite(request)) {
       wss.handleUpgrade(request, socket, head, (ws) => {
         wss.emit('connection', ws, request);
       });
@@ -163,7 +188,7 @@ function startServer(options, appPath) {
     // Send full persistent state immediately on connection
     try {
       const fullState = settingsStore.loadAllSettings();
-      ws.send(JSON.stringify({ type: 'ipc-reply', channel: 'full-state', data: fullState }));
+      ws.send(wire({ type: 'ipc-reply', channel: 'full-state', data: fullState }));
     } catch (_) {}
 
     // Replay any currently active tool logs to this newly connected client
@@ -171,7 +196,7 @@ function startServer(options, appPath) {
       if (buffer && buffer.length > 0) {
         buffer.forEach(pkt => {
           if (ws.readyState === WebSocket.OPEN) {
-            ws.send(JSON.stringify({ type: 'ipc-reply', channel, data: pkt }));
+            ws.send(wire({ type: 'ipc-reply', channel, data: pkt }));
           }
         });
       }
@@ -182,7 +207,7 @@ function startServer(options, appPath) {
       sender: {
         send: (channel, data) => {
           if (ws.readyState === WebSocket.OPEN) {
-            ws.send(JSON.stringify({ type: 'ipc-reply', channel, data }));
+            ws.send(wire({ type: 'ipc-reply', channel, data }));
           }
         }
       }
@@ -231,7 +256,7 @@ function startServer(options, appPath) {
                 }
                 break;
               case 'request-full-state':
-                ws.send(JSON.stringify({ type: 'ipc-reply', channel: 'full-state', data: settingsStore.loadAllSettings() }));
+                ws.send(wire({ type: 'ipc-reply', channel: 'full-state', data: settingsStore.loadAllSettings() }));
                 break;
               case 'run-ytdlp':
                 activeLogBuffers.set('ytdlp-output', []);
@@ -256,6 +281,10 @@ function startServer(options, appPath) {
               case 'run-splitter':
                 activeLogBuffers.set('splitter-output', []);
                 runners.runSplitter(opts, outputChan('splitter-output', 'splitter', opts));
+                break;
+              case 'run-duplicates':
+                activeLogBuffers.set('duplicates-output', []);
+                runners.runDuplicates(opts, outputChan('duplicates-output', 'duplicates', opts));
                 break;
               case 'run-merger':
                 activeLogBuffers.set('merger-output', []);
@@ -329,96 +358,13 @@ function startServer(options, appPath) {
                 result = null;
              }
           } else if (msg.channel === 'get-history') {
-              try {
-                if (fs.existsSync(historyFile)) {
-                  let raw = JSON.parse(await fs.promises.readFile(historyFile, 'utf8'));
-                  try {
-                    const settingsStore = require('./lib/settings-store.js');
-                    const retentionVal = settingsStore.getSettingValue('history-retention', 'never');
-                    const days = parseInt(retentionVal, 10);
-                    if (!isNaN(days) && days > 0 && Array.isArray(raw)) {
-                      const cutoffTime = Date.now() - (days * 24 * 60 * 60 * 1000);
-                      raw = raw.filter(item => {
-                        if (!item.date) return true;
-                        const itemTime = new Date(item.date).getTime();
-                        return isNaN(itemTime) || itemTime >= cutoffTime;
-                      });
-                    }
-                  } catch (_) {}
-                  result = raw;
-                } else {
-                  result = [];
-                }
-              } catch (_) {
-                result = [];
-              }
+              result = historyStore.list(historyFile);
           } else if (msg.channel === 'add-history') {
-              try {
-                let saveHistory = true;
-                try {
-                  const settingsStore = require('./lib/settings-store.js');
-                  saveHistory = settingsStore.getSettingValue('save-history', true);
-                } catch (_) {}
-
-                if (saveHistory === false) {
-                  result = false;
-                } else {
-                  let history = [];
-                  if (fs.existsSync(historyFile)) {
-                    try { history = JSON.parse(await fs.promises.readFile(historyFile, 'utf8')); } catch (_) {}
-                  }
-                  const entry = msg.data;
-                  const existingIdx = entry && entry.id ? history.findIndex(h => h.id === entry.id) : -1;
-                  if (existingIdx >= 0) {
-                    history[existingIdx] = { ...history[existingIdx], ...entry };
-                  } else {
-                    history.unshift(entry);
-                  }
-                  try {
-                    const settingsStore = require('./lib/settings-store.js');
-                    const retentionVal = settingsStore.getSettingValue('history-retention', 'never');
-                    const days = parseInt(retentionVal, 10);
-                    if (!isNaN(days) && days > 0 && Array.isArray(history)) {
-                      const cutoffTime = Date.now() - (days * 24 * 60 * 60 * 1000);
-                      history = history.filter(item => {
-                        if (!item.date) return true;
-                        const itemTime = new Date(item.date).getTime();
-                        return isNaN(itemTime) || itemTime >= cutoffTime;
-                      });
-                    }
-                  } catch (_) {}
-                  if (history.length > 1000) history = history.slice(0, 1000);
-                  await fs.promises.writeFile(historyFile, JSON.stringify(history, null, 2), 'utf8');
-                  result = true;
-                }
-              } catch (_) {
-                result = false;
-              }
+              result = historyStore.add(historyFile, msg.data);
           } else if (msg.channel === 'delete-history-item') {
-             try {
-               if (fs.existsSync(historyFile)) {
-                 let history = JSON.parse(await fs.promises.readFile(historyFile, 'utf8'));
-                 const idOrDate = msg.data;
-                 if (typeof idOrDate === 'string') {
-                   history = history.filter(item => item.id !== idOrDate && item.date !== idOrDate);
-                 } else if (typeof idOrDate === 'number') {
-                   history.splice(idOrDate, 1);
-                 }
-                 await fs.promises.writeFile(historyFile, JSON.stringify(history, null, 2), 'utf8');
-                 result = true;
-               } else {
-                 result = false;
-               }
-             } catch (_) {
-               result = false;
-             }
+              result = historyStore.remove(historyFile, msg.data);
           } else if (msg.channel === 'clear-history') {
-             try {
-               await fs.promises.writeFile(historyFile, JSON.stringify([]), 'utf8');
-               result = true;
-             } catch (_) {
-               result = false;
-             }
+              result = historyStore.clear(historyFile);
           } else if (msg.channel === 'check-ia-auth') {
              try {
                result = await runners.checkIaAuth(msg.data?.autoIa);
@@ -469,10 +415,12 @@ function startServer(options, appPath) {
                 else dlDir = String(dlDir).trim();
 
                 settingsStore.updateSetting('discordEnabled', true);
-                settingsStore.updateSetting('discordToken', opts.token ? String(opts.token).trim() : '');
+                // the browser is never given the saved token, so an empty box means "use it"
+                const token = String(opts.token || '').trim() || settingsStore.getSettingValue('discordToken', '');
+                settingsStore.updateSetting('discordToken', token);
                 settingsStore.updateSetting('discordClientId', opts.clientId ? String(opts.clientId).trim() : '');
                 settingsStore.rememberDiscordDownloadDir(dlDir);
-                await discordBot.start({ ...opts, downloadDir: settingsStore.getDiscordDownloadDir() });
+                await discordBot.start({ ...opts, token, downloadDir: settingsStore.getDiscordDownloadDir() });
                 result = discordBot.getStatus();
               } catch (err) {
                 result = { status: 'error', error: err.message };
@@ -490,7 +438,7 @@ function startServer(options, appPath) {
               if (savedDir === 'undefined' || savedDir === 'null') savedDir = '';
               result = {
                 ...status,
-                savedToken: settingsStore.getSettingValue('discordToken', '') || '',
+                hasSavedToken: !!settingsStore.getSettingValue('discordToken', ''),
                 savedClientId: settingsStore.getSettingValue('discordClientId', '') || '',
                 savedDownloadDir: savedDir,
                 savedEnabled: !!settingsStore.getSettingValue('discordEnabled', false)
@@ -571,7 +519,7 @@ function startServer(options, appPath) {
               result = null;
           }
           if (ws.readyState === WebSocket.OPEN) {
-            ws.send(JSON.stringify({ type: 'ipc-invoke-reply', id: msg.id, result }));
+            ws.send(wire({ type: 'ipc-invoke-reply', id: msg.id, result }));
           }
         }
       } catch (e) {
@@ -591,8 +539,19 @@ function startServer(options, appPath) {
     broadcast(channel, data);
   }
 
+  if (!process.listenerCount('unhandledRejection')) process.on('unhandledRejection', (e) => console.error('[Remote] Error:', e));
+
+  server.on('error', (err) => {
+    server = null;
+    wss = null;
+    fail(err.code === 'EADDRINUSE' ? `Port ${port} is already in use. Pick another port.` : err.message);
+  });
+  // ws re-emits the HTTP server's errors; without a listener that would crash the app
+  wss.on('error', () => {});
+
   server.listen(port, '0.0.0.0', () => {
     console.log(`Remote server listening on port ${port}`);
+    if (options.onListening) options.onListening();
     // Start the bundled PO-token server too, so signed-in YouTube downloads get full quality.
     try {
       const bgutil = require('./lib/ensure-bgutil-server.js');
@@ -776,11 +735,18 @@ function scheduleBgutilReconcile() {
   bgutilReconcileTimer = setTimeout(reconcileBgutil, 1200);
 }
 
+// The Discord bot token never leaves this computer: logged-in browsers get it blanked.
+const TOKEN_KEY = /discord.?(bot.?)?token/i;
+const wire = (message) => JSON.stringify(message, (key, value) => {
+  if (TOKEN_KEY.test(key) || key === 'savedToken') return '';
+  return value && TOKEN_KEY.test(value.id) ? { ...value, value: '' } : value;
+});
+
 function broadcast(channel, data) {
   if (!wss) return;
   wss.clients.forEach(client => {
     if (client.readyState === WebSocket.OPEN) {
-      client.send(JSON.stringify({ type: 'ipc-reply', channel, data }));
+      client.send(wire({ type: 'ipc-reply', channel, data }));
     }
   });
 }

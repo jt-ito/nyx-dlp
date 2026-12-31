@@ -8,6 +8,7 @@ const diskSpace = (() => {
     m3u8:         'm3-output',
     gallery:      'gdl-output',
     splitter:     'sp-output',
+    duplicates:   'dup-dir',
     concatenator: 'concat-output-dir',
     merger:       'mg-output-dir',
   };

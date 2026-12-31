@@ -11,6 +11,7 @@
     'm3-output',    'm3-cookies',
     'gdl-output',   'gdl-cookies',
     'sp-output',
+    'dup-dir',
     'concat-output-dir',
     'mg-output-dir', 'mg-overlap-sec',
     'dep-bgutil-port',
@@ -35,13 +36,14 @@
     'mg-overlap-mode',
     'enc-quality',
     'history-retention',
+    'download-duplicates',
     'discord-def-format',
     'discord-def-container'
   ];
 
   // Checkboxes on the tool tabs (not settings-page toggles) — save on change
   const CHECK_IDS = [
-    'batch-rest', 'batch-skip-live', 'm3-encode', 'gdl-meta',
+    'batch-rest', 'batch-skip-live', 'm3-encode', 'gdl-meta', 'dup-subfolders', 'dup-keep-first',
     'ls-ignore-ssl', 'ls-low-latency',
     'ls-use-cookies', 'ls-from-start', 'yd-use-cookies', 'batch-use-cookies', 'm3-use-cookies', 'gdl-use-cookies',
     'ia-noderive', 'ia-resumable', 'concat-force', 'concat-mkv', 'mg-force',

@@ -94,12 +94,14 @@
     } else if (item.status === 'failed') {
       statusBadge = `<span style="display: inline-block; padding: 2px 6px; font-size: 11px; font-weight: 600; border-radius: 4px; background: var(--danger); color: #fff; margin-left: 8px;">FAILED</span>`;
     } else if (item.status === 'stopped') {
-      statusBadge = `<span style="display: inline-block; padding: 2px 6px; font-size: 11px; font-weight: 600; border-radius: 4px; background: var(--border); color: var(--text-muted); margin-left: 8px;">STOPPED</span>`;
+      statusBadge = `<span title="You stopped this before it finished, so it is not complete" style="display: inline-block; padding: 2px 6px; font-size: 11px; font-weight: 600; border-radius: 4px; background: var(--border); color: var(--text-muted); margin-left: 8px;">STOPPED</span>`;
+    } else if (item.status === 'interrupted') {
+      statusBadge = `<span title="The app was closed or crashed before this finished, so it may not be complete" style="display: inline-block; padding: 2px 6px; font-size: 11px; font-weight: 600; border-radius: 4px; background: var(--terminal-warning); color: var(--bg-body); margin-left: 8px;">INTERRUPTED</span>`;
     } else if (item.status === 'running') {
       if (isToolActuallyRunning) {
         statusBadge = `<span style="display: inline-block; padding: 2px 6px; font-size: 11px; font-weight: 600; border-radius: 4px; background: var(--accent); color: #fff; margin-left: 8px;">RUNNING</span>`;
       } else {
-        statusBadge = `<span style="display: inline-block; padding: 2px 6px; font-size: 11px; font-weight: 600; border-radius: 4px; background: var(--border); color: var(--text-muted); margin-left: 8px;">STOPPED</span>`;
+        statusBadge = `<span title="The app was closed or crashed before this finished, so it may not be complete" style="display: inline-block; padding: 2px 6px; font-size: 11px; font-weight: 600; border-radius: 4px; background: var(--terminal-warning); color: var(--bg-body); margin-left: 8px;">INTERRUPTED</span>`;
       }
     } else {
       statusBadge = `<span style="display: inline-block; padding: 2px 6px; font-size: 11px; font-weight: 600; border-radius: 4px; background: var(--terminal-success); color: var(--bg-body); margin-left: 8px;">SUCCESS</span>`;

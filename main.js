@@ -32,6 +32,7 @@ if (portableRoot) {
 }
 
 const settingsStore = require('./lib/settings-store.js');
+const { writeFileAtomic } = require('./lib/safe-write');
 const bgutilServer = require('./lib/ensure-bgutil-server.js');
 
 // Two separate audiences, two separate toggles:
@@ -103,7 +104,7 @@ function saveAppSettings(newSettings) {
   try {
     const current = loadAppSettings();
     const updated = Object.assign(current, newSettings);
-    fs.writeFileSync(appSettingsFile, JSON.stringify(updated, null, 2), 'utf8');
+    writeFileAtomic(appSettingsFile, JSON.stringify(updated, null, 2));
     return updated;
   } catch (e) {
     console.error('Failed to save app-settings.json:', e);
@@ -907,95 +908,13 @@ ipcMain.on('show-notification', (e, { title, body }) => {
 
 // Download History
 const historyFile = path.join(app.getPath('userData'), 'history.json');
+const historyStore = require('./lib/history-store');
+if (gotLock) require('./lib/history-recover').markInterruptedHistory(historyFile);   // runs left "running" by a crash / force close (not by a second launch)
 
-function applyRetentionToHistory(history) {
-  try {
-    const retentionVal = settingsStore.getSettingValue('history-retention', 'never');
-    const days = parseInt(retentionVal, 10);
-    if (!isNaN(days) && days > 0 && Array.isArray(history)) {
-      const cutoffTime = Date.now() - (days * 24 * 60 * 60 * 1000);
-      return history.filter(item => {
-        if (item.savedPaused) return true; // saved paused downloads never expire
-        if (!item.date) return true;
-        const itemTime = new Date(item.date).getTime();
-        return isNaN(itemTime) || itemTime >= cutoffTime;
-      });
-    }
-  } catch (_) {}
-  return history;
-}
-
-ipcMain.handle('get-history', async () => {
-  try {
-    if (fs.existsSync(historyFile)) {
-      let raw = JSON.parse(await fs.promises.readFile(historyFile, 'utf8'));
-      const filtered = applyRetentionToHistory(raw);
-      if (filtered.length !== raw.length) {
-        await fs.promises.writeFile(historyFile, JSON.stringify(filtered, null, 2));
-      }
-      return filtered;
-    }
-  } catch (e) {}
-  return [];
-});
-
-ipcMain.handle('add-history', async (e, entry) => {
-  try {
-    const saveHistory = settingsStore.getSettingValue('save-history', true);
-    // Saved paused downloads are stored even when normal history is switched off.
-    if (saveHistory === false && !(entry && entry.savedPaused)) return false;
-
-    let history = [];
-    if (fs.existsSync(historyFile)) {
-      try { history = JSON.parse(await fs.promises.readFile(historyFile, 'utf8')); } catch(e){}
-    }
-    const existingIdx = entry && entry.id ? history.findIndex(h => h.id === entry.id) : -1;
-    if (existingIdx >= 0) {
-      history[existingIdx] = { ...history[existingIdx], ...entry };
-    } else {
-      history.unshift(entry);
-    }
-    history = applyRetentionToHistory(history);
-    if (history.length > 1000) { // keep the last 1000, but never drop saved paused downloads
-      let room = 1000 - history.filter(h => h.savedPaused).length;
-      history = history.filter(h => h.savedPaused || room-- > 0);
-    }
-    await fs.promises.writeFile(historyFile, JSON.stringify(history, null, 2));
-    return true;
-  } catch (e) {
-    return false;
-  }
-});
-
-ipcMain.handle('clear-history', async () => {
-  try {
-    // Saved paused downloads are unfinished work, not history — keep them.
-    let kept = [];
-    if (fs.existsSync(historyFile)) {
-      try { kept = JSON.parse(await fs.promises.readFile(historyFile, 'utf8')).filter(h => h.savedPaused); } catch (_) {}
-    }
-    await fs.promises.writeFile(historyFile, JSON.stringify(kept, null, 2));
-    return true;
-  } catch (e) {
-    return false;
-  }
-});
-
-ipcMain.handle('delete-history-item', async (e, idOrDate) => {
-  try {
-    if (fs.existsSync(historyFile)) {
-      let history = JSON.parse(await fs.promises.readFile(historyFile, 'utf8'));
-      if (typeof idOrDate === 'string') {
-        history = history.filter(item => item.id !== idOrDate && item.date !== idOrDate);
-      } else if (typeof idOrDate === 'number') {
-        history.splice(idOrDate, 1);
-      }
-      await fs.promises.writeFile(historyFile, JSON.stringify(history, null, 2));
-      return true;
-    }
-  } catch (e) {}
-  return false;
-});
+ipcMain.handle('get-history', () => historyStore.list(historyFile));
+ipcMain.handle('add-history', (e, entry) => historyStore.add(historyFile, entry));
+ipcMain.handle('clear-history', () => historyStore.clear(historyFile));
+ipcMain.handle('delete-history-item', (e, idOrDate) => historyStore.remove(historyFile, idOrDate));
 
 const remoteServerModule = require('./server.js');
 ipcMain.handle('fs-browse', async (_e, opts) => {
@@ -1264,6 +1183,7 @@ ipcMain.on('run-gallery-dl', (event, opts) => prepareRunner(opts, 'gallery-dl-ou
 
 // ── Tool 6: Video Splitter ──────────────────────────────────────────────────────────
 ipcMain.on('run-splitter', (event, opts) => prepareRunner(opts, 'splitter-output', runners.runSplitter));
+ipcMain.on('run-duplicates', (event, opts) => prepareRunner(opts, 'duplicates-output', runners.runDuplicates));
 
 // ── Tool 7: Video Concatenator ──────────────────────────────────────────────────────
 ipcMain.on('run-concatenator', (event, opts) => prepareRunner(opts, 'concatenator-output', runners.runConcatenator));
@@ -1286,7 +1206,7 @@ const remoteServer = require('./server.js');
 
 ipcMain.on('start-remote-server', (event, options) => {
   try {
-    remoteServer.startServer(options, __dirname);
+    remoteServer.startServer({ ...options, onError: (m) => dialog.showErrorBox('Remote Web Access', m) }, __dirname);
   } catch (e) {
     console.error('Failed to start remote server:', e);
   }
@@ -1309,13 +1229,15 @@ ipcMain.handle('start-discord-bot', async (event, opts) => {
     if (!dlDir || dlDir === 'undefined' || dlDir === 'null') dlDir = '';
     else dlDir = String(dlDir).trim();
 
+    // a browser on remote access is never given the saved token, so an empty box means "use it"
+    const token = String(optsObj.token || '').trim() || loadAppSettings().discordToken || '';
     saveAppSettings({
       discordEnabled: true,
-      discordToken: optsObj.token ? String(optsObj.token).trim() : '',
+      discordToken: token,
       discordClientId: optsObj.clientId ? String(optsObj.clientId).trim() : ''
     });
     settingsStore.rememberDiscordDownloadDir(dlDir);
-    await discordBot.start({ ...optsObj, downloadDir: settingsStore.getDiscordDownloadDir() });
+    await discordBot.start({ ...optsObj, token, downloadDir: settingsStore.getDiscordDownloadDir() });
     return discordBot.getStatus();
   } catch (err) {
     return { status: 'error', error: err.message };
@@ -1336,6 +1258,7 @@ ipcMain.handle('get-discord-bot-status', async () => {
   return {
     ...status,
     savedToken: current.discordToken || '',
+    hasSavedToken: !!current.discordToken,
     savedClientId: current.discordClientId || '',
     savedDownloadDir: savedDir,
     savedEnabled: !!current.discordEnabled

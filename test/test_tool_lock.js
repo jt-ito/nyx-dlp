@@ -27,9 +27,9 @@ const runners = require('../lib/runners');
   setTimeout(() => { state = 'running'; }, 1200);
   const logs = [];
   const t0 = Date.now();
-  // Fails fast after the wait (no real yt-dlp URL needed): we only care about the wait + log lines.
+  // Fails fast after the wait (an unusable YouTube-looking URL): we only care about the wait + log lines.
   await Promise.race([
-    runners.runYtdlp({ bgutilUrl: 'http://127.0.0.1:4416', url: '' }, (m) => logs.push(m)).catch(() => {}),
+    runners.runYtdlp({ bgutilUrl: 'http://127.0.0.1:4416', url: 'invalid://youtube.com/none' },(m) => logs.push(m)).catch(() => {}),
     new Promise(r => setTimeout(r, 3000))
   ]);
   bgutil.getStatus = realStatus;

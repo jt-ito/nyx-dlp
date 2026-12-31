@@ -9,7 +9,7 @@ yt-dlp · streamlink · ffmpeg · gallery-dl · Internet Archive · aria2c · De
 ![Electron](https://img.shields.io/badge/Electron-28-47848F?logo=electron&logoColor=white)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
-![Version](https://img.shields.io/badge/version-5.0.4-orange)
+![Version](https://img.shields.io/badge/version-5.0.5-orange)
 
 <img src="docs/screenshots/01b-yt-dlp-dark.png" alt="nyx-dlp yt-dlp downloader in the OLED Obsidian theme" width="100%" />
 
@@ -105,7 +105,7 @@ Light and dark themes are both built in — there are 20+ presets in **Appearanc
 
 ### The tools
 
-- 🧰 **10 built-in tools** behind one interface: yt-dlp, Batch Downloader, Live Archiver, M3U8 Downloader, gallery-dl, Video Splitter, Video Concatenator, Video Merger, Video Encoder and Internet Archive.
+- 🧰 **11 built-in tools** behind one interface: yt-dlp, Batch Downloader, Live Archiver, M3U8 Downloader, gallery-dl, Video Splitter, Video Concatenator, Video Merger, Video Encoder, Duplicate Finder and Internet Archive.
 - ⏯️ **Real pause / resume / stop** on every job — OS-level process-tree suspension on Windows, `SIGSTOP`/`SIGCONT` on macOS and Linux, with instant, non-blocking tree termination.
 - 🎛️ **70+ yt-dlp flags** across 9 categories (Network, Subtitles, Post-Processing, SponsorBlock and more) with live search.
 - 🎯 **Per-site presets** — domain-specific rules (concurrent fragments, cookies, quality ceiling, subtitles) that apply automatically when you paste a URL, and sync with the Discord bot.
@@ -181,6 +181,7 @@ Light and dark themes are both built in — there are 20+ presets in **Appearanc
 | **M3U8 Downloader** | `yt-dlp` · `ffmpeg` | Direct HLS playlists and manifests, multi-URL mode, optional manifest rescue and GPU re-encode. |
 | **gallery-dl** | `gallery-dl` | Image galleries and albums from 300+ platforms. |
 | **Video Splitter** | `ffmpeg` | Equal parts or exact intervals, stream copy or GPU transcode. |
+| **Duplicate Finder** | `ffmpeg` | Lists, moves or deletes photos and videos that are the same, in one folder or its subfolders too. |
 | **Video Concatenator** | `ffmpeg` | Merge clips with drag-and-drop ordering and pre-flight compatibility checks. |
 | **Video Merger** | `ffmpeg` | Rejoin split parts, removing repeated overlap and keeping the seam seamless. |
 | **Video Encoder** | `ffmpeg` | Batch re-encode with automatic GPU acceleration. |
@@ -258,7 +259,7 @@ nyx-dlp-cli ia edit --id <id> [options]
 nyx-dlp-cli ia config [--check | --login | --unlink]
 
 # Remote web cockpit & configuration
-nyx-dlp-cli server --port 3050 --user admin --pass secret
+nyx-dlp-cli server --port 3050 --user admin --pass "a-long-password"
 nyx-dlp-cli config     # view or edit persistent CLI configuration
 ```
 

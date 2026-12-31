@@ -243,13 +243,15 @@
       }
 
       row.innerHTML = `
-        <div class="rfb-col-name" title="${item.name}">
+        <div class="rfb-col-name">
           ${iconSvg}
-          <span class="rfb-item-label">${item.name}</span>
+          <span class="rfb-item-label"></span>
         </div>
         <div class="rfb-col-size">${formatBytes(item.size)}</div>
         <div class="rfb-col-date">${formatDate(item.mtime)}</div>
       `;
+      // file names can come from the internet: never parse them as HTML
+      row.querySelector('.rfb-item-label').textContent = row.querySelector('.rfb-col-name').title = item.name;
 
       row.addEventListener('click', (e) => {
         if (item.isDirectory) {

@@ -38,6 +38,7 @@ function classifyLine(text, streamType, logEl) {
     return 'info';
   }
   if (/^\[debug\]/i.test(t))                    return 'debug';
+  if (t.startsWith('✔ [Duplicates]'))           return 'success'; // stays visible when the log folds: a file was removed or moved
   if (/^warning:/i.test(t) || /^⚠/i.test(t) || /keepalive request failed/i.test(t) || /retrying with new connection/i.test(t) || /will reconnect/i.test(t) || /Got error:\s*HTTP Error/i.test(t)) return 'warning';
   if (/^error:/i.test(t) || /^✖/i.test(t) || /^❌/i.test(t)) return 'error';
   if (/has already been downloaded/i.test(t))    return 'info';
@@ -923,7 +924,7 @@ function handleOutput(logEl, data, onExit) {
         } else if (logEl.dataset.iaTool === '1') {
           // Internet Archive upload/edit/download only emits exit code 0 when all operations succeeded
           actuallyCompleted = data.code === 0;
-        } else if (logEl.id === 'concat-log' || logEl.id === 'mg-log' || logEl.id === 'sp-log' || logEl.id === 'enc-log') {
+        } else if (logEl.id === 'concat-log' || logEl.id === 'mg-log' || logEl.id === 'sp-log' || logEl.id === 'enc-log' || logEl.id === 'dup-log') {
           actuallyCompleted = data.code === 0;
         } else if (data.code === 0 || (data.code === 1 && (logEl._hasMerged || (logEl._hasCompletedFile && (!logEl._hasDownloadError || logEl._batchStats))))) {
           if (logEl._hasMerged || logEl._hasCompletedFile) {
@@ -1158,7 +1159,9 @@ function handleOutput(logEl, data, onExit) {
         }
       }
 
-      collapseLogBody(logEl, failed, trailingCount, (bs && bs.failed > 0));
+      // A failed or stopped M3U8 run keeps its whole log on screen; collapsing it looked like the log was cleared.
+      // The Duplicate Finder's log is its result list, so it stays open too.
+      if (logEl.id !== 'dup-log' && !(failed && logEl.id === 'm3-log')) collapseLogBody(logEl, failed, trailingCount, (bs && bs.failed > 0));
       if (onExit) onExit(data.code);
       break;
     }

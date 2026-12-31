@@ -77,7 +77,10 @@ function startServer() {
   assert.strictEqual(h['x-archive-meta02-subject'], 'b');
   assert.strictEqual(h['x-archive-queue-derive'], '0');
   assert(!('x-archive-meta-empty' in h));
-  assert.strictEqual(pickPartSize(50 * 1024 * MIB), 64 * MIB, 'a 50 GB file keeps 64 MiB parts');
+  assert.strictEqual(pickPartSize(2 * 1024 * MIB), 64 * MIB, 'a 2 GiB file keeps 64 MiB parts');
+  assert.strictEqual(pickPartSize(14000 * MIB), 140 * MIB, 'a 14 GB file gets about 100 parts');
+  assert.strictEqual(pickPartSize(50 * 1024 * MIB), 256 * MIB, 'a 50 GB file is capped at 256 MiB parts');
+  assert.strictEqual(pickPartSize(50 * 1024 * MIB, 64 * MIB), 64 * MIB, 'an explicit part size still wins');
   assert(pickPartSize(2 * 1024 * 1024 * MIB) > 64 * MIB && Math.ceil(2 * 1024 * 1024 * MIB / pickPartSize(2 * 1024 * 1024 * MIB)) <= 9000, 'a 2 TB file grows the part size to stay under the part limit');
   console.log('PASS: headers and part sizing');
 
