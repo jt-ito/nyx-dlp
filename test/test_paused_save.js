@@ -34,7 +34,7 @@ app.whenReady().then(async () => {
 
   const win = new BrowserWindow({
     show: false,
-    webPreferences: { preload: path.join(__dirname, '..', 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: false },
+    webPreferences: { preload: path.join(__dirname, '..', 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: false, backgroundThrottling: false }, // a hidden window slows timers on Windows
   });
   const errors = [];
   win.webContents.on('console-message', (_e, level, message) => { if (level >= 3 && !/No handler registered/.test(message)) errors.push(message); });
