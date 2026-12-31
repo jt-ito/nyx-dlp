@@ -34,7 +34,7 @@ app.whenReady().then(async () => {
 
   const win = new BrowserWindow({
     show: false,
-    webPreferences: { preload: path.join(__dirname, '..', 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: false, backgroundThrottling: false }, // a hidden window slows timers on Windows
+    webPreferences: { preload: path.join(__dirname, '..', 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: false },
   });
   const errors = [];
   win.webContents.on('console-message', (_e, level, message) => { if (level >= 3 && !/No handler registered/.test(message)) errors.push(message); });
@@ -123,17 +123,19 @@ app.whenReady().then(async () => {
   console.log('\n6. Taskbar progress follows what is running...');
   fromMain('ytdlp-output', { type: 'exit', code: null });
   await sleep(500);
+  // Poll instead of a fixed sleep: CI runners can deliver the coalesced update late.
+  const until = async (ok) => { const t = Date.now(); while (!ok() && Date.now() - t < 6000) await sleep(100); console.log(`    (${Date.now() - t} ms)`); };
   taskbar.length = 0;
   await run(`document.querySelector('.nav-item[data-tab="ytdlp"]').click(); document.getElementById('yd-run').click(); 0`);
   await sleep(300);
   fromMain('ytdlp-output', { type: 'pid', pid: 901 });
-  await sleep(700);
+  await until(() => taskbar.some(d => d.value === 2));
   assert('a running job with no percentage shows the working animation', taskbar.some(d => d.value === 2 && d.mode === 'indeterminate'), JSON.stringify(taskbar));
   fromMain('ytdlp-output', { type: 'stdout', text: '[download]  42.0% of    9.62MiB at    2.40MiB/s ETA 00:04\n' });
-  await sleep(700);
+  await until(() => taskbar.some(d => d.mode === 'normal'));
   assert('then the reported percentage', taskbar.some(d => d.mode === 'normal' && Math.abs(d.value - 0.42) < 0.011), JSON.stringify(taskbar));
   fromMain('ytdlp-output', { type: 'exit', code: 0 });
-  await sleep(700);
+  await until(() => taskbar.length > 0 && taskbar[taskbar.length - 1].value === -1);
   assert('and it clears when nothing is running', taskbar.length > 0 && taskbar[taskbar.length - 1].value === -1, JSON.stringify(taskbar[taskbar.length - 1]));
 
   console.log('\n7. Internet Archive downloads can be paused, saved and resumed...');
