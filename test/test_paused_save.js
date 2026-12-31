@@ -136,6 +136,7 @@ app.whenReady().then(async () => {
   assert('then the reported percentage', taskbar.some(d => d.mode === 'normal' && Math.abs(d.value - 0.42) < 0.011), JSON.stringify(taskbar));
   fromMain('ytdlp-output', { type: 'exit', code: 0 });
   await until(() => taskbar.length > 0 && taskbar[taskbar.length - 1].value === -1);
+  console.log('DEBUG', ytRuns.length, JSON.stringify(taskbar), await run(`JSON.stringify({ exited: document.getElementById('yd-log')._isExited, running: [...runningTools], tail: document.getElementById('yd-log').innerText.slice(-700), progress: [...progressByLog] , timer: taskbarTimer, last: taskbarLast, vis: document.visibilityState })`), errors.join(' | '));
   assert('and it clears when nothing is running', taskbar.length > 0 && taskbar[taskbar.length - 1].value === -1, JSON.stringify(taskbar[taskbar.length - 1]));
 
   console.log('\n7. Internet Archive downloads can be paused, saved and resumed...');
