@@ -2,6 +2,9 @@
 // review screen. Real index.html and preload.js, main-process side stubbed.
 const { app, BrowserWindow, ipcMain } = require('electron');
 const path = require('path');
+const fs = require('fs');
+// Own profile: settings left by earlier tests would otherwise change what is recorded.
+app.setPath('userData', fs.mkdtempSync(path.join(require('os').tmpdir(), 'nyx-ui-')));
 
 let failures = 0;
 function assert(desc, ok, detail = '') {
@@ -116,4 +119,4 @@ app.whenReady().then(async () => {
   assert('no renderer errors', !errors.filter((e) => !/fonts\.googleapis/.test(e)).length, errors.join(' | '));
   console.log(failures ? `\n${failures} FAILED` : '\nALL UI TESTS PASSED');
   app.exit(failures ? 1 : 0);
-});
+}).catch((e) => { console.error(e); app.exit(1); }); // a thrown error must fail, not hang
