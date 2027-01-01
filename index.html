@@ -349,6 +349,13 @@
             </div>
             
             <div class="adv-grid" style="margin-top: 16px;">
+              <div class="form-group">
+                <label class="form-label" for="ls-wait">Wait until the stream is live <span class="label-optional">(checks every 30 seconds)</span></label>
+                <label class="toggle-switch" style="justify-content: flex-start;">
+                  <input type="checkbox" id="ls-wait" />
+                  <span class="toggle-track"><span class="toggle-thumb"></span></span>
+                </label>
+              </div>
               <div class="form-group" id="ls-from-start-group">
                 <label class="form-label">Download from start (DVR) <span class="label-optional">(YouTube / Kick via yt-dlp, Twitch / HLS via Streamlink)</span></label>
                 <label class="toggle-switch" style="justify-content: flex-start;">
@@ -1465,6 +1472,7 @@
         <div class="action-row">
           <button class="btn btn-primary btn-run" id="dup-run"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"><polygon points="5 3 19 12 5 21 5 3" fill="currentColor"/></svg> Find Duplicates</button>
           <button class="btn btn-ghost btn-stop hidden" id="dup-stop"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"><rect x="3" y="3" width="18" height="18" rx="2" fill="currentColor"/></svg> Stop</button>
+          <button class="btn btn-ghost hidden" id="dup-review">Review Matches</button>
           <button class="btn btn-ghost" id="dup-clear">Clear Log</button>
         </div>
 
@@ -2201,6 +2209,20 @@
                 <div class="form-group" style="display: flex;">
                   <div class="toggle-card" style="width: 100%; margin: 0; padding: 10px 14px; height: 100%; display: flex; align-items: center;">
                     <div class="toggle-card-left">
+                      <div class="toggle-label">Skip files already uploaded</div>
+                      <div class="toggle-desc">Files the item already has, and the same file picked twice, are not sent again. Only exact copies are skipped.</div>
+                    </div>
+                    <label class="toggle-switch">
+                      <input type="checkbox" id="ia-skip-existing" checked />
+                      <span class="toggle-track">
+                        <span class="toggle-thumb"></span>
+                      </span>
+                    </label>
+                  </div>
+                </div>
+                <div class="form-group" style="display: flex;">
+                  <div class="toggle-card" style="width: 100%; margin: 0; padding: 10px 14px; height: 100%; display: flex; align-items: center;">
+                    <div class="toggle-card-left">
                       <div class="toggle-label">Disable Automatic Derivation</div>
                       <div class="toggle-desc">Adds the --no-derive flag to prevent IA from automatically generating additional formats.</div>
                     </div>
@@ -2433,6 +2455,7 @@
         <div class="tab-header" style="justify-content: space-between; display: flex;">
           <h2>Download History</h2>
           <div style="display: flex; gap: 8px; align-items: center;">
+            <input type="search" id="history-search" class="form-input" placeholder="Search history" aria-label="Search history" style="width: 220px;" />
             <button class="btn btn-ghost hidden" id="history-saved-filter" title="Show only saved paused downloads (click again to show everything)">Saved Paused</button>
             <button class="btn btn-ghost" id="history-clear">Clear History</button>
           </div>
@@ -3880,12 +3903,28 @@
     <div style="background: var(--bg-surface); padding: 24px; border-radius: 8px; border: 1px solid var(--border); box-shadow: var(--shadow); width: 650px; max-width: 90vw; max-height: 80vh; display: flex; flex-direction: column;">
       <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
         <h3 style="font-size: 16px; font-weight: 600; margin: 0;">Batch Queue Status</h3>
+        <button id="batch-retry-failed" class="btn btn-ghost hidden" style="margin-left: auto; margin-right: 8px;">Retry Failed</button>
         <button id="batch-status-close" class="btn btn-ghost" style="padding: 6px; height: auto;">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
         </button>
       </div>
       <div id="batch-status-list" style="flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 6px;">
         <!-- Status items populated by batch.js -->
+      </div>
+    </div>
+  </div>
+
+  <!-- Duplicate Finder review -->
+  <div id="dup-review-modal" style="display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.6); z-index: 2000; align-items: center; justify-content: center;">
+    <div role="dialog" aria-modal="true" aria-labelledby="dup-review-title" style="background: var(--bg-surface); padding: 24px; border-radius: 8px; border: 1px solid var(--border); box-shadow: var(--shadow); width: 900px; max-width: 94vw; max-height: 88vh; display: flex; flex-direction: column; gap: 12px;">
+      <h3 id="dup-review-title" style="font-size: 16px; font-weight: 600; margin: 0;">Review Duplicates</h3>
+      <div style="font-size: 13px; color: var(--text-muted);">Ticked files are removed. At least one copy in each row must stay.</div>
+      <div id="dup-review-list" style="flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 12px;"></div>
+      <div id="dup-review-error" role="alert" style="font-size: 13px; color: var(--terminal-error);"></div>
+      <div style="display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap;">
+        <button id="dup-review-close" class="btn btn-ghost">Close</button>
+        <button id="dup-review-move" class="btn btn-primary">Move Ticked to Duplicates Folder</button>
+        <button id="dup-review-delete" class="btn btn-ghost btn-stop">Delete Ticked</button>
       </div>
     </div>
   </div>

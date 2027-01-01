@@ -39,6 +39,9 @@ app.whenReady().then(async () => {
   const run = (code) => win.webContents.executeJavaScript(code);
   const sendIa = (data) => win.webContents.send('ia-output', data);
 
+  // No real archive.org: the replace check sees an item with no files.
+  await run(`window.fetch = async () => ({ json: async () => ({ files: [] }) }); 0`);
+
   // Helpers inside the page.
   await run(`
     window.__t = {
@@ -426,6 +429,31 @@ app.whenReady().then(async () => {
   assert('a normal finished download still reports success', /finished successfully|completed successfully/i.test(okText), okText.slice(-200));
 
   console.log('\n11. No renderer errors...');
+  console.log('\nThe bot token box is not synced...');
+  const synced = [];
+  ipcMain.on('sync-ui-state', (_e, d) => synced.push(d.id));
+  await run(`(() => { const el = document.getElementById('discord-bot-token'); el.value = 'fake.test.token'; el.dispatchEvent(new Event('input', { bubbles: true })); return 0; })()`);
+  win.webContents.send('sync-ui-state', { id: 'discord-bot-token', type: 'password', value: '' });
+  await sleep(200);
+  assert('typing is not sent to the other side', !synced.includes('discord-bot-token'), synced.join(','));
+  assert('a blanked echo leaves the pasted token alone', (await run(`__t.val('discord-bot-token')`)) === 'fake.test.token');
+
+  console.log('\nReplacing files asks first...');
+  ipcMain.handle('get-file-stats', (_e, files) => Object.fromEntries(files.map((f) => [f, { size: 5, isFile: true }])));
+  await run(`window.fetch = async () => ({ json: async () => ({ files: [{ name: 'same-name.txt', size: '99' }] }) });
+    document.getElementById('ia-add-concurrent-upload').click(); __t.fill('same-name'); 0`);
+  const askedFrom = uploads.length;
+  const answer = async (button) => {
+    await run(`__t.click('ia-upload-run'); 0`);
+    await sleep(400);
+    await run(`document.querySelector('[data-r="${button}"]').click(); 0`);
+    await sleep(400);
+  };
+  await answer('cancel');
+  assert('Cancel uploads nothing', uploads.length === askedFrom, String(uploads.length - askedFrom));
+  await answer('ok');
+  assert('Replace starts the upload', uploads.length === askedFrom + 1, String(uploads.length - askedFrom));
+
   assert('no console errors / uncaught exceptions', errors.length === 0, errors.join(' | '));
 
   console.log(failures ? `\n ${failures} IA TAB TEST(S) FAILED` : '\n ✔ ALL IA TAB TESTS PASSED');

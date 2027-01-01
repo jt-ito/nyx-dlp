@@ -76,6 +76,21 @@
   }
   window.shouldRecordHistory = shouldRecordHistory;
 
+  // tool -> [tab, link box, folder box] for "Again"
+  const AGAIN = {
+    'yt-dlp': ['ytdlp', 'yd-url', 'yd-output'],
+    'Live Archiver': ['livestream', 'ls-url', 'ls-output'],
+    'M3U8 Downloader': ['m3u8', 'm3-url', 'm3-output'],
+    'gallery-dl': ['gallery', 'gdl-url', 'gdl-output']
+  };
+  const isLink = (s) => /^https?:\/\//i.test(s || '');
+  const searchBox = document.getElementById('history-search');
+  const smallBtn = (cls, title, text) => `<button type="button" class="history-fill-btn ${cls}" title="${title}"><span>${text}</span></button>`;
+  const visible = () => {
+    const q = (searchBox?.value || '').trim().toLowerCase();
+    return fullHistory.filter((h) => (!savedOnly || h.savedPaused) && (!q || [h.tool, h.name, h.source, h.output].some((v) => String(v || '').toLowerCase().includes(q))));
+  };
+
   function createCardElement(item) {
     const wrap = document.createElement('div');
     wrap.className = 'history-card-wrap';
@@ -131,6 +146,13 @@
       </button>
     ` : '';
 
+    wrap._item = item;
+    const againBtnHtml = !item.savedPaused && AGAIN[item.tool] && isLink(item.source)
+      ? smallBtn('history-again-btn', 'Put this link and folder back in the form. Press start there.', 'Download Again') : '';
+    // no folder to open for web addresses, or in the web page (it has no openFolder)
+    const openBtnHtml = window.api?.openFolder && item.output && !isLink(item.output) && !item.output.startsWith('archive.org/')
+      ? smallBtn('history-open-btn', 'Open the folder this was saved to', 'Open Folder') : '';
+
     wrap.innerHTML = `
       <div class="history-card-body">
         <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
@@ -140,6 +162,8 @@
           <div style="display: flex; align-items: center; gap: 8px;">
             ${fillBtnHtml}
             ${resumeBtnHtml}
+            ${againBtnHtml}
+            ${openBtnHtml}
             <div style="font-size: 11.5px; color: var(--text-muted); white-space: nowrap;">${formatDate(item.date)}</div>
           </div>
         </div>
@@ -235,6 +259,8 @@
     });
   }
 
+  searchBox?.addEventListener('input', () => loadHistory(true));
+
   async function loadHistory(force = false) {
     if (!window.api || !window.api.getHistory || !historyList) return;
     
@@ -260,7 +286,7 @@
       
       fullHistory = Array.isArray(history) ? history : [];
       updateSavedFilterButton();
-      allFilteredHistory = savedOnly ? fullHistory.filter(h => h.savedPaused) : fullHistory;
+      allFilteredHistory = visible();
       isHistoryDirty = false;
       currentRenderedCount = 0;
 
@@ -270,7 +296,7 @@
       loadMoreBtn = null;
 
       if (allFilteredHistory.length === 0) {
-        historyList.innerHTML = '<div style="padding: 32px; text-align: center; color: var(--text-muted); font-size: 13px;">No history found. Jobs will appear here when they finish successfully.</div>';
+        historyList.innerHTML = `<div style="padding: 32px; text-align: center; color: var(--text-muted); font-size: 13px;">${searchBox?.value.trim() ? 'Nothing matches that search.' : 'No history found. Jobs will appear here when they finish successfully.'}</div>`;
         return;
       }
       
@@ -294,7 +320,7 @@
         setTimeout(async () => {
           wrap.remove();
           if (historyList.querySelectorAll('.history-card-wrap').length === 0) {
-            historyList.innerHTML = '<div style="padding: 32px; text-align: center; color: var(--text-muted); font-size: 13px;">No history found. Jobs will appear here when they finish successfully.</div>';
+            historyList.innerHTML = `<div style="padding: 32px; text-align: center; color: var(--text-muted); font-size: 13px;">${searchBox?.value.trim() ? 'Nothing matches that search.' : 'No history found. Jobs will appear here when they finish successfully.'}</div>`;
           }
           if (window.api && window.api.deleteHistoryItem && itemId) {
             await window.api.deleteHistoryItem(itemId);
@@ -305,6 +331,29 @@
           updateSavedFilterButton();
           if (wasFiltered && !savedOnly) loadHistory(true);
         }, 220);
+        return;
+      }
+
+      const againBtn = e.target.closest('.history-again-btn');
+      if (againBtn) {
+        e.stopPropagation();
+        const item = againBtn.closest('.history-card-wrap')._item;
+        const [tab, urlId, dirId] = AGAIN[item.tool];
+        document.querySelector(`.nav-item[data-tab="${tab}"]`)?.click();
+        for (const [id, value] of [[urlId, item.source], [dirId, item.output]]) {
+          const input = document.getElementById(id);
+          if (!input || !value) continue;
+          input.value = value;
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+        return;
+      }
+
+      const openBtn = e.target.closest('.history-open-btn');
+      if (openBtn) {
+        e.stopPropagation();
+        const item = openBtn.closest('.history-card-wrap')._item;
+        if (!await window.api.openFolder(item.output)) openBtn.querySelector('span').textContent = 'Folder not found';
         return;
       }
 

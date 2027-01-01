@@ -73,6 +73,7 @@
     }
     if (log) appendLog(log, '💾 Paused download saved to History — resume it from there any time, even after closing nyx-dlp.', 'success');
     if (window._refreshHistory) window._refreshHistory();
+    if (log) log._savedPaused = true; // its History entry exists: the stop must not add a second one
     $(t.prefix + '-stop')?.click(); // stops the suspended process; its partial files stay on disk
   }
 

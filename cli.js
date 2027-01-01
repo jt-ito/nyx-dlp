@@ -47,7 +47,7 @@ const settingsStore = resolveModule('lib/settings-store.js');
 const BOOLEAN_FLAGS = new Set([
   'help', 'h', 'force-encode', 'mkv', 'check',
   'auto-repair', 'retry-ssl', 'native-hls', 'all-clips',
-  'sub-only', 'recursive', 'keep-first', 'keep-temp', 'reset', 'clear', 'enable-all', 'disable-all', 'ignore-low-space', 'no-derive', 'no-resumable'
+  'sub-only', 'recursive', 'keep-first', 'keep-temp', 'reset', 'clear', 'enable-all', 'disable-all', 'ignore-low-space', 'no-derive', 'no-resumable', 'skip-existing', 'wait'
 ]);
 
 // ── Argument parsing ─────────────────────────────────────────────────
@@ -298,6 +298,7 @@ switch (toolName) {
   --container <ext>         Output container (mp4, mkv, ts; default: mp4)
   --client <name>           Player client (default, web, ios, android, tv)
   --from-start <y|n>        Start recording from stream beginning (default: y)
+  --wait                    Wait for the stream to go live
   --concurrent <n>          Number of concurrent download connections (default: 5)
   --retry-ssl               Automatically retry on SSL handshake errors
   --ffmpeg-version <ver>    FFmpeg version (auto, latest, 5.1.4)
@@ -325,6 +326,7 @@ switch (toolName) {
       container: flags.container || 'mp4',
       client: flags.client || 'default',
       fromStart: fromStartVal,
+      waitForLive: !!flags.wait,
       concurrent: flags.concurrent || '5',
       retrySsl: !!flags['retry-ssl'],
       ffmpegVersion: flags['ffmpeg-version'] || 'auto'
@@ -686,6 +688,7 @@ stream copy are joined with the video untouched (frame-exact); audio is joined s
   --license <url>           License URL
   --no-derive               Skip automatic derivative generation
   --no-resumable            Upload big files with one request instead of resumable parts
+  --skip-existing           Do not send files the item already has (exact copies)
 
 \x1b[1mEdit Metadata Options:\x1b[0m
   --id, --identifier <id>   Item identifier (required)
@@ -723,7 +726,8 @@ stream copy are joined with the video untouched (frame-exact); audio is joined s
         language: flags.language || '',
         license: flags.license || '',
         noDerive: !!flags['no-derive'],
-        resumable: !flags['no-resumable']
+        resumable: !flags['no-resumable'],
+        skipExisting: !!flags['skip-existing']
       }, broadcastTerminal);
     } else if (subAction === 'download') {
       const identifier = iaArgs[0] || flags.id || flags.identifier;

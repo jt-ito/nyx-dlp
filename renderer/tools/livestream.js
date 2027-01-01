@@ -105,7 +105,8 @@
       window.api.runLivestream({
         url: urlToUse, outputDir, format, cookiesPath, container, client, fromStart, twitchToken,
         concurrent, bgutilUrl, useDeno, autoStreamlink, engine, streamDuration, twitchLowLatency, ignoreSsl,
-        hlsLiveEdge, proxy, lsSyncFix, lsTwitchCodecs
+        hlsLiveEdge, proxy, lsSyncFix, lsTwitchCodecs,
+        waitForLive: document.getElementById('ls-wait')?.checked || false
       });
     };
 

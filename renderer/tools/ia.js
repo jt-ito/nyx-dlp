@@ -316,6 +316,7 @@
     const snap = captureFieldSnapshot();
     snap.noDerive = !!document.getElementById('ia-noderive')?.checked;
     snap.resumable = document.getElementById('ia-resumable')?.checked !== false;
+    snap.skipExisting = document.getElementById('ia-skip-existing')?.checked !== false;
     try {
       await navigator.clipboard.writeText(JSON.stringify({ tag: INFO_TAG, version: 1, fields: snap }, null, 2));
       flashBtn(e.currentTarget, 'Copied!');
@@ -350,6 +351,8 @@
     if (nd && typeof f.noDerive === 'boolean') { nd.checked = f.noDerive; nd.dispatchEvent(new Event('change', { bubbles: true })); }
     const rs = document.getElementById('ia-resumable');
     if (rs && typeof f.resumable === 'boolean') { rs.checked = f.resumable; rs.dispatchEvent(new Event('change', { bubbles: true })); }
+    const se = document.getElementById('ia-skip-existing');
+    if (se && typeof f.skipExisting === 'boolean') { se.checked = f.skipExisting; se.dispatchEvent(new Event('change', { bubbles: true })); }
     document.getElementById('ia-upload-fields')?.dispatchEvent(new Event('input', { bubbles: true }));
     closePaste();
     flashBtn(document.getElementById('ia-paste-info'), 'Pasted!');
@@ -1117,6 +1120,7 @@
     const mediatype = document.getElementById('ia-mediatype')?.value || '';
     const noDerive = document.getElementById('ia-noderive')?.checked || false;
     const resumable = document.getElementById('ia-resumable')?.checked !== false;
+    const skipExisting = document.getElementById('ia-skip-existing')?.checked !== false;
 
     const errEl = document.getElementById('ia-upload-form-error');
     const showError = (msg) => {
@@ -1145,7 +1149,7 @@
     // {date} / {title} / {identifier} placeholders (from Autofill sets) are filled in now, from the form as it stands.
     const todayStr = (() => { const n = new Date(); return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`; })();
     const resolveTokens = (s) => s.replace(/\{(date|title|identifier)\}/gi, (m, k) => ({ date: date || todayStr, title, identifier }[k.toLowerCase()]));
-    return { files, identifier, title, description: resolveTokens(description), subject: resolveTokens(subject), collection, creator, date, language, license, mediatype, noDerive, resumable, autoIa };
+    return { files, identifier, title, description: resolveTokens(description), subject: resolveTokens(subject), collection, creator, date, language, license, mediatype, noDerive, resumable, skipExisting, autoIa };
   }
 
   function warnIfIdentifierAlreadyExists(identifier, targetTabId) {
@@ -1160,11 +1164,39 @@
       .catch(() => {}); // Ignore if fetch fails
   }
 
+  // Picked files whose name the item already uses for something else. Folders are not looked into.
+  async function namesToReplace(opts) {
+    try {
+      const res = await fetch(`https://archive.org/metadata/${encodeURIComponent(opts.identifier)}`, { signal: AbortSignal.timeout(8000) });
+      const remote = new Map(((await res.json()).files || []).map((f) => [f.name, Number(f.size)]));
+      if (!remote.size) return [];
+      const stats = (await window.api.getFileStats(opts.files)) || {};
+      return opts.files
+        .map((f) => ({ name: f.split(/[\\/]/).pop(), st: stats[f] }))
+        // same size is taken as the same file when those get skipped anyway
+        .filter(({ name, st }) => remote.has(name) && st?.isFile && !(opts.skipExisting && remote.get(name) === st.size))
+        .map(({ name }) => name);
+    } catch (_) { return []; } // can't tell: don't block the upload
+  }
+
+  // One check at a time: keeps press order, and there is only one confirm box.
+  let replaceChecks = Promise.resolve();
   uploadRunBtn.addEventListener('click', () => {
     const tab = selectedTabId ? uploadTabs.get(selectedTabId) : null;
-    if (!tab || tab.status === 'running' || tab.status === 'waiting') return;
+    if (!tab || tab.checking || tab.status === 'running' || tab.status === 'waiting') return;
     const opts = readAndValidateUploadOpts(tab.id);
     if (!opts) return;
+    tab.checking = true;
+    replaceChecks = replaceChecks.then(() => checkThenUpload(tab, opts))
+      .catch((e) => console.error(e))
+      .finally(() => { tab.checking = false; });
+  });
+
+  async function checkThenUpload(tab, opts) {
+    const names = await namesToReplace(opts);
+    const shown = names.slice(0, 8).join(', ') + (names.length > 8 ? ` and ${names.length - 8} more` : '');
+    if (names.length && !await nyxConfirm({ title: 'Replace files on archive.org?', message: `${opts.identifier} already has: ${shown}. Uploading replaces them.`, confirmText: 'Replace', danger: true })) return;
+    if (!uploadTabs.has(tab.id) || tab.status === 'running' || tab.status === 'waiting') return;
     if (tab.kind === 'queued') {
       // Join the queue in press order; it starts when the one(s) ahead are done.
       tab.opts = opts;
@@ -1181,7 +1213,7 @@
     }
     warnIfIdentifierAlreadyExists(opts.identifier, tab.id);
     startTab(tab, opts);
-  });
+  }
 
   // "Add to Queue" — starts the CURRENT form's data as a brand-new tab running
   // in the background, without touching or switching away from the tab you're

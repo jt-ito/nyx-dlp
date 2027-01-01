@@ -31,9 +31,31 @@
   const statusList = document.getElementById('batch-status-list');
   const statusClose = document.getElementById('batch-status-close');
 
+  const retryBtn = document.getElementById('batch-retry-failed');
+  retryBtn?.addEventListener('click', () => {
+    const failed = batchUrlStatuses.filter((s) => s.status === 'failed').map((s) => s.url);
+    if (!failed.length) return;
+    statusModal.style.display = 'none';
+    if (currentPid) {
+      // still running: forget the failure so the queue update sends them again
+      batchUrlStatuses = batchUrlStatuses.filter((s) => s.status !== 'failed');
+      completedCount -= failed.length;
+      const have = new Set(getUrls());
+      const missing = failed.filter((u) => !have.has(u));
+      if (missing.length) textarea.value = [textarea.value.trimEnd(), ...missing].join('\n');
+      textarea.dispatchEvent(new Event('input', { bubbles: true }));
+      syncBatchQueue();
+    } else {
+      textarea.value = failed.join('\n');
+      textarea.dispatchEvent(new Event('input', { bubbles: true }));
+      runBtn.click();
+    }
+  });
+
   function renderBatchStatusModal() {
     if (statusModal.style.display === 'none') return;
     statusList.innerHTML = '';
+    retryBtn?.classList.toggle('hidden', !batchUrlStatuses.some((s) => s.status === 'failed'));
     
     if (batchUrlStatuses.length === 0) {
       statusList.innerHTML = '<div style="padding: 12px; text-align: center; color: var(--text-muted); font-size: 13px;">No URLs in current batch.</div>';

@@ -36,6 +36,7 @@ contextBridge.exposeInMainWorld('api', {
   pickFolders: () => ipcRenderer.invoke('pick-folders'),
   getDiskSpace: (drivePath) => ipcRenderer.invoke('get-disk-space', drivePath),
   getFileStats: (filePaths) => ipcRenderer.invoke('get-file-stats', filePaths),
+  openFolder: (target) => ipcRenderer.invoke('open-folder', target),
   saveTextFile: (opts) => ipcRenderer.invoke('save-text-file', opts),
   
   // Notifications & History

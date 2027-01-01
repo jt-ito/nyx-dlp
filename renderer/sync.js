@@ -12,7 +12,9 @@ const TRANSIENT_SYNC_IDS = new Set([
   'ia-date', 'ia-date-y', 'ia-date-m', 'ia-date-d',
   'ia-collection', 'ia-mediatype', 'ia-subject', 'ia-license', 'ia-language',
   'ia-edit-key', 'ia-edit-value',
-  'ia-auth-email', 'ia-auth-password'
+  'ia-auth-email', 'ia-auth-password',
+  // The server echoes synced fields back with the token blanked, which would wipe the box.
+  'discord-bot-token'
 ]);
 
 function broadcastState(el) {
@@ -42,6 +44,8 @@ document.addEventListener('change', (e) => {
 if (window.api) {
   function applyStateToElement(el, data) {
     if (!el || data === undefined || data === null) return;
+    // In a browser, the port in the address is the one being served; the saved one may differ (--port).
+    if (el.id === 'remote-access-port' && window.location.port) return;
     const isCheckable = el.type === 'checkbox' || el.type === 'radio';
     if (isCheckable) {
       const targetChecked = (typeof data === 'object' && data !== null)

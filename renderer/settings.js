@@ -378,11 +378,10 @@ if (remoteResetBtn) {
 
 // Initialize settings correctly on startup
 document.addEventListener('DOMContentLoaded', () => {
-  const isBrowserRemote = !window.api || !window.api.setMinimizeToTray;
   const activeLocationPort = window.location && window.location.port ? window.location.port : null;
 
   if (remotePortInput) {
-    if (isBrowserRemote && activeLocationPort) {
+    if (activeLocationPort) { // only a browser has one; the desktop page is a file
       remotePortInput.value = activeLocationPort;
       localStorage.setItem('remote-access-port', activeLocationPort);
     } else {
@@ -734,7 +733,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (discordTokenInput && statusObj.savedToken) discordTokenInput.value = statusObj.savedToken;
       if (discordTokenInput && statusObj.hasSavedToken) {
         hasSavedToken = true;
-        discordTokenInput.placeholder = 'Saved on the host. Paste a new one to replace it.';
+        discordTokenInput.placeholder = '•••••••••••••••••••••••• saved on the host. Paste a new one to replace it.';
       }
       if (discordClientIdInput && statusObj.savedClientId) discordClientIdInput.value = statusObj.savedClientId;
       let savedDir = statusObj.savedDownloadDir || statusObj.downloadDir;

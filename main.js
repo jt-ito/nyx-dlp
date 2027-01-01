@@ -299,63 +299,9 @@ ipcMain.on('set-auto-update', (e, val) => {
   saveAppSettings({ autoUpdate: !!val });
 });
 
-function downloadAppUpdateFile(url, assetName, onProgress) {
-  const updatesDir = path.join(app.getPath('userData'), 'updates');
-  if (!fs.existsSync(updatesDir)) fs.mkdirSync(updatesDir, { recursive: true });
-  const targetPath = path.join(updatesDir, assetName || 'nyx-dlp-update');
-
-  return new Promise((resolve, reject) => {
-    const download = (targetUrl, redirects = 5) => {
-      if (redirects < 0) return reject(new Error('Too many redirects while downloading update'));
-      const req = https.get(targetUrl, {
-        headers: { 'User-Agent': 'nyx-dlp-app/' + (app.getVersion() || '4.0.1') }
-      }, (res) => {
-        if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
-          return download(res.headers.location, redirects - 1);
-        }
-        if (res.statusCode !== 200) {
-          return reject(new Error(`Update download failed with status ${res.statusCode}`));
-        }
-
-        const totalBytes = parseInt(res.headers['content-length'] || '0', 10);
-        let downloadedBytes = 0;
-        const fileStream = fs.createWriteStream(targetPath);
-
-        res.on('data', (chunk) => {
-          downloadedBytes += chunk.length;
-          const percent = totalBytes > 0 ? Math.round((downloadedBytes / totalBytes) * 100) : 0;
-          if (onProgress) onProgress({ percent, downloadedBytes, totalBytes, status: 'downloading' });
-        });
-
-        fileStream.on('finish', () => {
-          fileStream.close(() => {
-            if (onProgress) onProgress({ percent: 100, downloadedBytes: totalBytes, totalBytes, status: 'complete' });
-            resolve({ filePath: targetPath, assetName });
-          });
-        });
-
-        fileStream.on('error', (err) => {
-          try { fs.unlinkSync(targetPath); } catch (_) {}
-          reject(err);
-        });
-
-        res.pipe(fileStream);
-      });
-
-      req.on('error', (err) => {
-        try { fs.unlinkSync(targetPath); } catch (_) {}
-        reject(err);
-      });
-      req.on('timeout', () => {
-        req.destroy();
-        reject(new Error('Update download request timed out'));
-      });
-    };
-
-    download(url);
-  });
-}
-
+const { downloadAppUpdateFile: downloadUpdate } = require('./lib/update-download');
+const downloadAppUpdateFile = (url, assetName, onProgress) =>
+  downloadUpdate(url, path.join(app.getPath('userData'), 'updates'), assetName, app.getVersion(), onProgress);
 ipcMain.handle('download-app-update', async (e, opts) => {
   const downloadUrl = opts?.downloadUrl;
   const assetName = opts?.assetName || 'nyx-dlp-update';
@@ -841,6 +787,15 @@ ipcMain.handle('pick-folders', async () => {
 });
 
 // File stats (size in bytes, etc.)
+// History "Open Folder". A file is only shown in its folder, never opened: opening one could run it.
+ipcMain.handle('open-folder', async (_e, target) => {
+  try {
+    if (fs.statSync(target).isDirectory()) return !(await shell.openPath(target));
+    shell.showItemInFolder(path.resolve(target));
+    return true;
+  } catch (_) { return false; }
+});
+
 ipcMain.handle('get-file-stats', async (_e, filePaths) => {
   try {
     if (!filePaths) return null;

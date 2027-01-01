@@ -506,6 +506,7 @@ function clearLog(logEl) {
   logEl._fragTracker = { downloaded: 0, liveEdge: 0 };
   logEl._destinationList = [];
   logEl._isExited = false;
+  logEl._savedPaused = false;
   logEl._autoFollow = true;
   logEl._programmaticScroll = false;
   logEl._lastScrollTop = 0;
@@ -526,6 +527,8 @@ function clearLog(logEl) {
 
 function markBodyStart(logEl) {
   logEl._isExited = false;
+  logEl._lastCapturedName = '';
+  logEl._run = describeRun(logEl); // the form may hold the next link by the time this run ends
   const m = document.createElement('div');
   m.className = 'log-body-start';
   logEl.appendChild(m);
@@ -756,6 +759,98 @@ function collapseLogBody(logEl, failed, trailingCount, withViewErrors) {
   logEl._scrollBtnHandler?.();
 }
 
+// What a run was, read from its tool's form, for its History entry.
+function describeRun(logEl) {
+  let toolName = 'Unknown Tool';
+  let source = '';
+  let output = '';
+  let downloadName = '';
+  const ts = new Date().toISOString();
+  const id = Date.now() + '-' + Math.random().toString(36).slice(2, 7);
+  
+  if (logEl.id === 'yd-log') {
+    toolName = 'yt-dlp';
+    source = document.getElementById('yd-url')?.value.trim();
+    output = document.getElementById('yd-output')?.value.trim();
+  } else if (logEl.id === 'batch-log') {
+    toolName = 'Batch Downloader';
+    const urls = (document.getElementById('batch-urls')?.value.trim() || '').split('\n').filter(l => l.trim() && !l.startsWith('#'));
+    source = `${urls.length} URL(s)`;
+    output = document.getElementById('batch-output')?.value.trim();
+  } else if (logEl.id === 'ls-log') {
+    toolName = 'Live Archiver';
+    source = document.getElementById('ls-url')?.value.trim();
+    output = document.getElementById('ls-output')?.value.trim();
+  } else if (logEl.id === 'm3-log') {
+    toolName = 'M3U8 Downloader';
+    source = document.getElementById('m3-url')?.value.trim();
+    output = document.getElementById('m3-output')?.value.trim();
+  } else if (logEl.id === 'gdl-log') {
+    toolName = 'gallery-dl';
+    source = document.getElementById('gdl-url')?.value.trim();
+    output = document.getElementById('gdl-output')?.value.trim();
+  } else if (logEl.id === 'sp-log') {
+    toolName = 'Video Splitter';
+    source = document.getElementById('sp-file')?.value.trim();
+    output = document.getElementById('sp-output')?.value.trim() || source;
+    if (!downloadName && source) downloadName = source.split(/[\\/]/).pop();
+  } else if (logEl.id === 'concat-log') {
+    toolName = 'Video Concatenator';
+    const list = document.getElementById('concat-file-list');
+    const items = list ? Array.from(list.querySelectorAll('.sortable-item')).length : 0;
+    source = `${items} File(s)`;
+    output = document.getElementById('concat-output-dir')?.value.trim();
+    const customOut = document.getElementById('concat-output-name')?.value.trim();
+    if (customOut) downloadName = customOut;
+  } else if (logEl.id === 'mg-log') {
+    toolName = 'Video Merger';
+    const list = document.getElementById('mg-file-list');
+    const items = list ? Array.from(list.querySelectorAll('.sortable-item')).length : 0;
+    source = `${items} File(s)`;
+    output = document.getElementById('mg-output-dir')?.value.trim();
+    const customOut = document.getElementById('mg-output-name')?.value.trim();
+    if (customOut) downloadName = customOut;
+  } else if (logEl.id === 'enc-log') {
+    toolName = 'Video Encoder';
+    const list = document.getElementById('enc-file-list');
+    const items = list ? Array.from(list.querySelectorAll('.sortable-item')).map(el => el.dataset.path) : [];
+    source = items.length > 0 ? (items.length === 1 ? items[0] : `${items.length} File(s)`) : '';
+    output = document.getElementById('enc-output-dir')?.value.trim() || '';
+    if (!downloadName && items.length > 0) downloadName = items[0].split(/[\\/]/).pop();
+  } else if (logEl.dataset.iaTool === '1') {
+    toolName = 'Internet Archive';
+    const upId = document.getElementById('ia-identifier-up')?.value.trim();
+    const downRaw = document.getElementById('ia-identifier-down')?.value.trim();
+    const downId = (window.parseIaLink && window.parseIaLink(downRaw)?.identifier) || downRaw;
+    const editId = document.getElementById('ia-identifier-edit')?.value.trim();
+    const id = upId || downId || editId || '';
+    const files = Array.from(document.getElementById('ia-files')?.querySelectorAll('.sortable-item') || []).map(el => el.dataset.path);
+    source = id ? `archive.org/details/${id}` : (files.length > 0 ? `${files.length} File(s)` : '');
+    output = document.getElementById('ia-output')?.value.trim() || (id ? `archive.org/details/${id}` : '');
+    if (!downloadName) {
+      if (files.length > 0) downloadName = files[0].split(/[\\/]/).pop();
+      else if (id) downloadName = id;
+    }
+  }
+  
+  if (!downloadName && source) {
+    try {
+      const urlObj = new URL(source);
+      const pathPart = urlObj.pathname.split('/').filter(Boolean).pop();
+      if (pathPart) downloadName = decodeURIComponent(pathPart);
+    } catch (_) {
+      downloadName = source.split(/[\\/]/).pop() || '';
+    }
+  }
+  return { toolName, source, output, downloadName, id, ts };
+}
+
+// The entry for the run that just ended, with the name its log reported.
+function finishedRun(logEl) {
+  const run = logEl._run || describeRun(logEl);
+  return { ...run, downloadName: logEl._lastCapturedName || run.downloadName, id: Date.now() + '-' + Math.random().toString(36).slice(2, 7), ts: new Date().toISOString() };
+}
+
 function handleOutput(logEl, data, onExit) {
   switch (data.type) {
     case 'stdout':
@@ -978,7 +1073,16 @@ function handleOutput(logEl, data, onExit) {
             });
           }
           logEl._currentIaJob = null;
+        } else if (!logEl._savedPaused && logEl.dataset.iaTool !== '1' && window.api && window.api.addHistory) {
+          const run = finishedRun(logEl);
+          const entry = { id: run.id, date: run.ts, tool: run.toolName, name: run.downloadName, source: run.source, output: run.output, status: 'stopped' };
+          if (run.source && (!window.shouldRecordHistory || window.shouldRecordHistory(entry))) {
+            window.api.addHistory(entry).then(() => {
+              if (window._refreshHistory) window._refreshHistory();
+            });
+          }
         }
+        logEl._savedPaused = false;
       } else if (!failed) {
         if (isLiveStream && isCompleteLive) {
           appendLog(logEl, `✔ Fragment verification: 100% complete (All ${ft.downloaded.toLocaleString()} fragments captured)`, 'success');
@@ -1011,87 +1115,7 @@ function handleOutput(logEl, data, onExit) {
         
         // Save to History
         if (window.api.addHistory) {
-          let toolName = 'Unknown Tool';
-          let source = '';
-          let output = '';
-          let downloadName = logEl._lastCapturedName || '';
-          const ts = new Date().toISOString();
-          const id = Date.now() + '-' + Math.random().toString(36).slice(2, 7);
-          
-          if (logEl.id === 'yd-log') {
-            toolName = 'yt-dlp';
-            source = document.getElementById('yd-url')?.value.trim();
-            output = document.getElementById('yd-output')?.value.trim();
-          } else if (logEl.id === 'batch-log') {
-            toolName = 'Batch Downloader';
-            const urls = (document.getElementById('batch-urls')?.value.trim() || '').split('\n').filter(l => l.trim() && !l.startsWith('#'));
-            source = `${urls.length} URL(s)`;
-            output = document.getElementById('batch-output')?.value.trim();
-          } else if (logEl.id === 'ls-log') {
-            toolName = 'Live Archiver';
-            source = document.getElementById('ls-url')?.value.trim();
-            output = document.getElementById('ls-output')?.value.trim();
-          } else if (logEl.id === 'm3-log') {
-            toolName = 'M3U8 Downloader';
-            source = document.getElementById('m3-url')?.value.trim();
-            output = document.getElementById('m3-output')?.value.trim();
-          } else if (logEl.id === 'gdl-log') {
-            toolName = 'gallery-dl';
-            source = document.getElementById('gdl-url')?.value.trim();
-            output = document.getElementById('gdl-output')?.value.trim();
-          } else if (logEl.id === 'sp-log') {
-            toolName = 'Video Splitter';
-            source = document.getElementById('sp-file')?.value.trim();
-            output = document.getElementById('sp-output')?.value.trim() || source;
-            if (!downloadName && source) downloadName = source.split(/[\\/]/).pop();
-          } else if (logEl.id === 'concat-log') {
-            toolName = 'Video Concatenator';
-            const list = document.getElementById('concat-file-list');
-            const items = list ? Array.from(list.querySelectorAll('.sortable-item')).length : 0;
-            source = `${items} File(s)`;
-            output = document.getElementById('concat-output-dir')?.value.trim();
-            const customOut = document.getElementById('concat-output-name')?.value.trim();
-            if (customOut) downloadName = customOut;
-          } else if (logEl.id === 'mg-log') {
-            toolName = 'Video Merger';
-            const list = document.getElementById('mg-file-list');
-            const items = list ? Array.from(list.querySelectorAll('.sortable-item')).length : 0;
-            source = `${items} File(s)`;
-            output = document.getElementById('mg-output-dir')?.value.trim();
-            const customOut = document.getElementById('mg-output-name')?.value.trim();
-            if (customOut) downloadName = customOut;
-          } else if (logEl.id === 'enc-log') {
-            toolName = 'Video Encoder';
-            const list = document.getElementById('enc-file-list');
-            const items = list ? Array.from(list.querySelectorAll('.sortable-item')).map(el => el.dataset.path) : [];
-            source = items.length > 0 ? (items.length === 1 ? items[0] : `${items.length} File(s)`) : '';
-            output = document.getElementById('enc-output-dir')?.value.trim() || '';
-            if (!downloadName && items.length > 0) downloadName = items[0].split(/[\\/]/).pop();
-          } else if (logEl.dataset.iaTool === '1') {
-            toolName = 'Internet Archive';
-            const upId = document.getElementById('ia-identifier-up')?.value.trim();
-            const downRaw = document.getElementById('ia-identifier-down')?.value.trim();
-            const downId = (window.parseIaLink && window.parseIaLink(downRaw)?.identifier) || downRaw;
-            const editId = document.getElementById('ia-identifier-edit')?.value.trim();
-            const id = upId || downId || editId || '';
-            const files = Array.from(document.getElementById('ia-files')?.querySelectorAll('.sortable-item') || []).map(el => el.dataset.path);
-            source = id ? `archive.org/details/${id}` : (files.length > 0 ? `${files.length} File(s)` : '');
-            output = document.getElementById('ia-output')?.value.trim() || (id ? `archive.org/details/${id}` : '');
-            if (!downloadName) {
-              if (files.length > 0) downloadName = files[0].split(/[\\/]/).pop();
-              else if (id) downloadName = id;
-            }
-          }
-          
-          if (!downloadName && source) {
-            try {
-              const urlObj = new URL(source);
-              const pathPart = urlObj.pathname.split('/').filter(Boolean).pop();
-              if (pathPart) downloadName = decodeURIComponent(pathPart);
-            } catch (_) {
-              downloadName = source.split(/[\\/]/).pop() || '';
-            }
-          }
+          const { toolName, source, output, downloadName, id, ts } = finishedRun(logEl);
 
           if (logEl._currentIaJob) {
             logEl._currentIaJob.status = (bs && bs.failed > 0) ? 'partial' : 'success';

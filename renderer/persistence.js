@@ -45,8 +45,8 @@
   const CHECK_IDS = [
     'batch-rest', 'batch-skip-live', 'm3-encode', 'gdl-meta', 'dup-subfolders', 'dup-keep-first',
     'ls-ignore-ssl', 'ls-low-latency',
-    'ls-use-cookies', 'ls-from-start', 'yd-use-cookies', 'batch-use-cookies', 'm3-use-cookies', 'gdl-use-cookies',
-    'ia-noderive', 'ia-resumable', 'concat-force', 'concat-mkv', 'mg-force',
+    'ls-use-cookies', 'ls-from-start', 'ls-wait', 'yd-use-cookies', 'batch-use-cookies', 'm3-use-cookies', 'gdl-use-cookies',
+    'ia-noderive', 'ia-resumable', 'ia-skip-existing', 'concat-force', 'concat-mkv', 'mg-force',
     'yd-auto-repair', 'batch-auto-repair', 'm3-auto-repair', 'm3-native-hls', 'm3-auto-title',
     'yd-dl-subs', 'yd-embed-subs', 'yd-dl-chat', 'yd-dl-comments', 'yd-dl-desc', 'yd-dl-title', 'yd-dl-thumb', 'yd-embed-thumb', 'yd-twitch-sub-only', 'yd-skip-download', 'yd-get-url',
     'batch-dl-subs', 'batch-embed-subs', 'batch-dl-chat', 'batch-dl-comments', 'batch-dl-desc', 'batch-dl-title', 'batch-dl-thumb', 'batch-embed-thumb', 'batch-twitch-sub-only', 'batch-skip-download',
